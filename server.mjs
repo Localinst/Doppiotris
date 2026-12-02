@@ -34,16 +34,35 @@ const io = new Server(httpServer, { cors: { origin: process.env.CLIENT_ORIGIN?.s
 io.on('connection', (socket) => {
   socket.emit('rooms:list', [...rooms.values()].filter((r) => !r.isPrivate && r.status === 'waiting').map(publicRoom))
   socket.on('rooms:list:request', () => socket.emit('rooms:list', [...rooms.values()].filter((r) => !r.isPrivate && r.status === 'waiting').map(publicRoom)))
-  socket.on('room:create', ({ name, playerName, maxPlayers, isPrivate }, reply = () => {}) => {
+  socket.on('room:create', ({ name, playerName, playerToken, maxPlayers, isPrivate }, reply = () => {}) => {
     const code = codeFor()
-    const room = { code, name: (name || 'Tavolo napoletano').slice(0, 32), maxPlayers: Math.min(6, Math.max(2, Number(maxPlayers) || 4)), isPrivate: Boolean(isPrivate), status: 'waiting', phase: 'lobby', round: 0, deck: [], board: [], actions: [], players: [{ id: socket.id, name: (playerName || 'Giocatore').slice(0, 18), score: 0, ready: true, connected: true, locked: false, hand: [] }], lastResult: null }
+    const token = typeof playerToken === 'string' && playerToken.length >= 16 && playerToken.length <= 128 ? playerToken : socket.id
+    const room = { code, name: (name || 'Tavolo napoletano').slice(0, 32), maxPlayers: Math.min(6, Math.max(2, Number(maxPlayers) || 4)), isPrivate: Boolean(isPrivate), status: 'waiting', phase: 'lobby', round: 0, deck: [], board: [], actions: [], players: [{ id: socket.id, playerToken: token, name: (playerName || 'Giocatore').slice(0, 18), score: 0, ready: true, connected: true, locked: false, hand: [] }], lastResult: null }
     rooms.set(code, room); socket.join(code); reply({ ok: true, code }); emitRoom(io, room); io.emit('rooms:list', [...rooms.values()].filter((r) => !r.isPrivate && r.status === 'waiting').map(publicRoom))
   })
-  socket.on('room:join', ({ code, playerName }, reply = () => {}) => {
+  socket.on('room:join', ({ code, playerName, playerToken }, reply = () => {}) => {
     const room = rooms.get(String(code || '').toUpperCase())
-    if (!room || room.status !== 'waiting' || room.players.length >= room.maxPlayers) return reply({ ok: false, error: 'Tavolo non disponibile.' })
-    const player = { id: socket.id, name: (playerName || 'Giocatore').slice(0, 18), score: 0, ready: true, connected: true, locked: false, hand: [] }
+    const token = typeof playerToken === 'string' && playerToken.length >= 16 && playerToken.length <= 128 ? playerToken : socket.id
+    if (!room) return reply({ ok: false, error: 'Tavolo non disponibile.' })
+    const existingPlayer = room.players.find((player) => player.playerToken === token)
+    if (existingPlayer) {
+      const previousId = existingPlayer.id
+      existingPlayer.id = socket.id; existingPlayer.name = (playerName || existingPlayer.name).slice(0, 18); existingPlayer.connected = true
+      room.actions.forEach((action) => { if (action.playerId === previousId) action.playerId = socket.id })
+      socket.join(room.code); reply({ ok: true, code: room.code }); emitRoom(io, room); io.emit('rooms:list', [...rooms.values()].filter((r) => !r.isPrivate && r.status === 'waiting').map(publicRoom)); return
+    }
+    if (room.status !== 'waiting' || room.players.length >= room.maxPlayers) return reply({ ok: false, error: 'Tavolo non disponibile.' })
+    const player = { id: socket.id, playerToken: token, name: (playerName || 'Giocatore').slice(0, 18), score: 0, ready: true, connected: true, locked: false, hand: [] }
     room.players.push(player); socket.join(room.code); reply({ ok: true, code: room.code }); emitRoom(io, room); io.emit('rooms:list', [...rooms.values()].filter((r) => !r.isPrivate && r.status === 'waiting').map(publicRoom))
+  })
+  socket.on('room:resume', ({ code, playerToken }, reply = () => {}) => {
+    const room = rooms.get(String(code || '').toUpperCase())
+    const player = room?.players.find((entry) => entry.playerToken === playerToken)
+    if (!room || !player) return reply({ ok: false, error: 'La sessione del tavolo non è più disponibile.' })
+    const previousId = player.id
+    player.id = socket.id; player.connected = true
+    room.actions.forEach((action) => { if (action.playerId === previousId) action.playerId = socket.id })
+    socket.join(room.code); reply({ ok: true, code: room.code }); emitRoom(io, room); io.emit('rooms:list', [...rooms.values()].filter((r) => !r.isPrivate && r.status === 'waiting').map(publicRoom))
   })
   socket.on('room:leave', ({ code }) => {
     const room = rooms.get(code)

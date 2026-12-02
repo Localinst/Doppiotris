@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { io, type Socket } from 'socket.io-client'
 import { ArrowLeft, ArrowRight, Crown, Eye, LockKeyhole, Plus, RefreshCw, Send, Spade, Users, Wifi, X } from 'lucide-react'
 
@@ -10,6 +10,18 @@ type Room = { code: string; name: string; players: Player[]; maxPlayers: number;
 type PublicRoom = { code: string; name: string; players: number; maxPlayers: number; status: string; host: string }
 
 const suitNames: Record<string, string> = { denara: 'Denari', spade: 'Spade', coppe: 'Coppe', bastoni: 'Bastoni' }
+const roomSessionKey = 'doppio-tris-session'
+type StoredRoomSession = { code?: string; playerToken: string; playerName: string }
+
+function readRoomSession(): StoredRoomSession | null {
+  try {
+    const value = JSON.parse(window.sessionStorage.getItem(roomSessionKey) || 'null') as Partial<StoredRoomSession> | null
+    if (!value || typeof value.playerToken !== 'string' || value.playerToken.length < 16 || value.playerToken.length > 128) return null
+    return { code: typeof value.code === 'string' ? value.code : undefined, playerToken: value.playerToken, playerName: typeof value.playerName === 'string' ? value.playerName : '' }
+  } catch {
+    return null
+  }
+}
 
 function SuitMark({ suit }: { suit: string }) {
   const common = { fill: 'none', stroke: 'currentColor', strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, strokeWidth: 1.8 }
@@ -41,35 +53,76 @@ export default function Home() {
   const [joinCode, setJoinCode] = useState('')
   const [selected, setSelected] = useState<number | null>(null)
   const [notice, setNotice] = useState('')
+  const playerTokenRef = useRef('')
 
   useEffect(() => {
     const savedName = window.sessionStorage.getItem('napoli-name') || ''
-    setPlayerName(savedName)
-    const client = io(process.env.NEXT_PUBLIC_SOCKET_URL || 'https://doppiotris.onrender.com', { autoConnect: true, reconnection: true })
+    const savedSession = readRoomSession()
+    const playerToken = savedSession?.playerToken || window.crypto.randomUUID()
+    playerTokenRef.current = playerToken
+    setPlayerName(savedName || savedSession?.playerName || '')
+    window.sessionStorage.setItem(roomSessionKey, JSON.stringify({ ...savedSession, playerToken, playerName: savedName || savedSession?.playerName || '' }))
+
+    const socketUrl = ['localhost', '127.0.0.1'].includes(window.location.hostname)
+      ? window.location.origin
+      : process.env.NEXT_PUBLIC_SOCKET_URL || 'https://doppiotris.onrender.com'
+    const client = io(socketUrl, { autoConnect: true, reconnection: true })
     setSocket(client)
-    client.on('connect', () => setConnected(true))
+    client.on('connect', () => {
+      setConnected(true)
+      const session = readRoomSession()
+      if (session?.code) {
+        client.emit('room:resume', { code: session.code, playerToken: session.playerToken }, (result: { ok: boolean; error?: string }) => {
+          if (!result.ok) {
+            window.sessionStorage.removeItem(roomSessionKey)
+            setRoom(null)
+            setNotice(result.error || 'La sessione del tavolo non è più disponibile.')
+          }
+        })
+      }
+    })
     client.on('disconnect', () => setConnected(false))
     client.on('rooms:list', setPublicRooms)
-    client.on('room:state', (state: Room) => { setRoom(state); setSelected(null) })
+    client.on('room:state', (state: Room) => {
+      setRoom(state)
+      setSelected(null)
+      const session = readRoomSession()
+      window.sessionStorage.setItem(roomSessionKey, JSON.stringify({ code: state.code, playerToken: playerTokenRef.current, playerName: window.sessionStorage.getItem('napoli-name') || session?.playerName || '' }))
+    })
     return () => { client.disconnect() }
   }, [])
 
-  const setName = (value: string) => { setPlayerName(value); window.sessionStorage.setItem('napoli-name', value) }
+  const saveRoomSession = (code: string) => {
+    if (!playerTokenRef.current) return
+    window.sessionStorage.setItem(roomSessionKey, JSON.stringify({ code, playerToken: playerTokenRef.current, playerName: playerName.trim() }))
+  }
+  const leaveRoom = () => {
+    if (room) socket?.emit('room:leave', { code: room.code })
+    window.sessionStorage.removeItem(roomSessionKey)
+    setRoom(null)
+    setNotice('')
+  }
+  const setName = (value: string) => {
+    setPlayerName(value)
+    window.sessionStorage.setItem('napoli-name', value)
+    const session = readRoomSession()
+    window.sessionStorage.setItem(roomSessionKey, JSON.stringify({ ...session, playerToken: playerTokenRef.current, playerName: value }))
+  }
   const request = useCallback((event: string, data: Record<string, unknown>) => new Promise<{ ok: boolean; code?: string; error?: string }>((resolve) => {
     if (!socket?.connected) return resolve({ ok: false, error: 'Connessione al server non disponibile.' })
     socket.emit(event, data, resolve)
   }), [socket])
   const enterRoom = async (code: string) => {
     if (!playerName.trim()) { setNotice('Inserisci il tuo nome prima di entrare.'); return }
-    const result = await request('room:join', { code, playerName: playerName.trim() })
+    const result = await request('room:join', { code, playerName: playerName.trim(), playerToken: playerTokenRef.current })
     if (!result.ok) setNotice(result.error || 'Impossibile entrare nel tavolo.')
-    else { setModal(null); setNotice('') }
+    else { if (result.code) saveRoomSession(result.code); setModal(null); setNotice('') }
   }
   const createRoom = async () => {
     if (!playerName.trim()) { setNotice('Inserisci il tuo nome prima di creare un tavolo.'); return }
-    const result = await request('room:create', { name: roomName, playerName: playerName.trim(), maxPlayers, isPrivate })
-    if (!result.ok) setNotice(result.error || 'Impossibile creare il tavolo.')
-    else { setModal(null); setNotice('') }
+    const result = await request('room:create', { name: roomName, playerName: playerName.trim(), playerToken: playerTokenRef.current, maxPlayers, isPrivate })
+    if (!result.ok) setNotice(result.error || 'Impossibile creare un tavolo.')
+    else { if (result.code) saveRoomSession(result.code); setModal(null); setNotice('') }
   }
   const startGame = async () => { const result = await request('room:start', { code: room?.code }); if (!result.ok) setNotice(result.error || '') }
   const act = async (type: 'hold' | 'pass') => {
@@ -84,12 +137,12 @@ export default function Home() {
   const leaderboard = useMemo(() => [...(room?.players || [])].sort((a, b) => b.score - a.score), [room?.players])
 
   return <main className="app-shell">
-    <header className="topbar"><a className="brand" href="#home" onClick={(e) => { e.preventDefault(); setRoom(null) }}><span className="brand-mark">DT</span><span><strong>DOPPIO TRIS</strong><small>IL GIOCO NAPOLETANO</small></span></a><div className="topbar-right"><div className={`connection ${connected ? 'is-online' : ''}`}><span className="status-dot"/>{connected ? 'Server connesso' : 'Connessione al server…'}</div><button className="avatar-button" onClick={() => { const n = window.prompt('Come ti chiami?', playerName); if (n !== null) setName(n.trim().slice(0, 18)) }} aria-label="Cambia nome giocatore">{playerName ? playerName.slice(0, 1).toUpperCase() : 'G'}</button></div></header>
+    <header className="topbar"><a className="brand" href="#home" onClick={(e) => { e.preventDefault(); leaveRoom() }}><span className="brand-mark">DT</span><span><strong>DOPPIO TRIS</strong><small>IL GIOCO NAPOLETANO</small></span></a><div className="topbar-right"><div className={`connection ${connected ? 'is-online' : ''}`}><span className="status-dot"/>{connected ? 'Server connesso' : 'Connessione al server…'}</div><button className="avatar-button" onClick={() => { const n = window.prompt('Come ti chiami?', playerName); if (n !== null) setName(n.trim().slice(0, 18)) }} aria-label="Cambia nome giocatore">{playerName ? playerName.slice(0, 1).toUpperCase() : 'G'}</button></div></header>
     {!room ? <section className="lobby" id="home"><div className="lobby-intro"><div className="eyebrow"><span/> UN CLASSICO, A MODO NOSTRO</div><h1>La fortuna gira.<br/><em>Tu fai il gioco.</em></h1><p>Carte napoletane, una mano alla volta. Scambia, rischia, resta. Il primo a 25 punti porta a casa la partita.</p><div className="intro-meta"><span><Users size={15}/> 2–6 giocatori</span><span><Spade size={15}/> Mazzo da 40 carte</span><span><Wifi size={15}/> In tempo reale</span></div></div>
       <div className="lobby-grid"><section className="panel create-panel"><div className="section-heading"><div><span className="section-kicker">IL TUO PROSSIMO TAVOLO</span><h2>Si comincia?</h2></div><div className="mini-cards"><PlayingCard card={{id:'c',suit:'coppe',rank:'7'}} small/><PlayingCard card={{id:'s',suit:'spade',rank:'A'}} small/></div></div><label className="field-label" htmlFor="playerName">IL TUO NOME</label><input id="playerName" className="text-field" value={playerName} onChange={(e) => setName(e.target.value.slice(0,18))} maxLength={18} placeholder="Come ti chiamano al tavolo?"/><div className="create-actions"><button className="button button-primary" onClick={() => { setModal('create'); setNotice('') }} disabled={!connected}><Plus size={17}/> Crea un tavolo</button><button className="button button-secondary" onClick={() => { setModal('join'); setNotice('') }}><ArrowRight size={16}/> Entra con codice</button></div><div className="private-note"><LockKeyhole size={14}/> Crea un tavolo privato e invita chi vuoi con un codice.</div>{notice && !room && <p className="notice" role="status">{notice}</p>}</section>
       <section className="panel public-panel"><div className="section-heading"><div><span className="section-kicker">TROVA COMPAGNIA</span><h2>Tavoli pubblici</h2></div><button className="icon-button" title="Aggiorna tavoli" onClick={() => socket?.emit('rooms:list:request')}><RefreshCw size={16}/></button></div>{publicRooms.length ? <div className="room-list">{publicRooms.map((r) => <div className="room-row" key={r.code}><div className="room-avatar">{r.name.slice(0,1).toUpperCase()}</div><div className="room-info"><strong>{r.name}</strong><small>di {r.host} · {r.code}</small></div><span className="player-count"><Users size={14}/>{r.players}/{r.maxPlayers}</span><button className="join-button" onClick={() => enterRoom(r.code)} disabled={r.players >= r.maxPlayers}>Entra <ArrowRight size={14}/></button></div>)}</div> : <div className="empty-rooms"><div className="empty-icon"><Spade size={19}/></div><strong>Il tavolo è ancora vuoto</strong><span>Crea una partita pubblica e aspetta gli altri.</span><button className="text-link" onClick={() => { setIsPrivate(false); setModal('create') }}>Apri il primo tavolo <ArrowRight size={14}/></button></div>}</section></div>
       <section className="rules-section"><div className="rules-title"><span className="section-kicker">IL PUNTEGGIO</span><h3>Le combinazioni</h3><p>Le tue 3 carte, più le 3 sul banco. Si conta solo la combinazione migliore.</p></div><div className="rules-table">{rules.map(([label, points]) => <div className="rule-row" key={label}><span>{label}</span><b>+{points}</b></div>)}</div></section><footer className="lobby-footer">FATTO PER GIOCARE INSIEME <span>·</span> CARTE NAPOLETANE, CUORE LEGGERO</footer></section> : <section className="game-layout">
-      <div className="game-topline"><button className="back-link" onClick={() => { socket?.emit('room:leave', { code: room.code }); setRoom(null) }}><ArrowLeft size={16}/> Esci dal tavolo</button><div className="table-code">{room.name} <span>·</span> CODICE <b>{room.code}</b></div><div className="target-score">PRIMO A <b>25</b></div></div>
+      <div className="game-topline"><button className="back-link" onClick={leaveRoom}><ArrowLeft size={16}/> Esci dal tavolo</button><div className="table-code">{room.name} <span>·</span> CODICE <b>{room.code}</b></div><div className="target-score">PRIMO A <b>25</b></div></div>
       <div className="game-grid"><section className="felt-table"><div className="table-ornament"><span>DOPPIO TRIS</span><i>·</i></div><div className="seats-ring">{room.players.map((p, i) => <div className={`seat seat-${i} ${p.isYou ? 'seat-you' : ''}`} key={p.id}><div className="seat-avatar">{p.name.slice(0,1).toUpperCase()}{p.isYou && <span className="you-mark">TU</span>}</div><div className="seat-name">{p.name}{!p.connected && <small className="offline"> · offline</small>}</div><div className="seat-score">{p.score}<small> PT</small></div>{room.phase === 'playing' && <div className="opponent-cards">{p.isYou ? null : <><PlayingCard back small/><PlayingCard back small/><PlayingCard back small/></>}</div>}{room.actions.some((a)=>a.playerId===p.id) && <span className="seat-status">{room.actions.find(a=>a.playerId===p.id)?.type==='pass'?'HA SCELTO':'RESTA'}</span>}</div>)}</div>
         <div className="center-table"><div className="board-label">{room.phase === 'lobby' ? 'IL TAVOLO TI ASPETTA' : room.phase === 'complete' ? 'PARTITA CONCLUSA' : `CARTE SUL BANCO · ${room.board.length}/3`}</div><div className="board-cards">{[0,1,2].map((i) => room.board[i] ? <PlayingCard key={i} card={room.board[i]} small/> : <div key={i} className="board-slot">{i + 1}</div>)}</div>{room.phase === 'lobby' ? <div className="table-message">In attesa che il tavolo si riempia</div> : room.phase === 'playing' ? <div className="table-message">{myAction ? 'Scelta registrata · in attesa degli altri' : `Turno ${room.round} · scegli cosa fare`}</div> : <div className="table-message">{room.phase === 'complete' ? 'Qualcuno ha raggiunto 25 punti!' : 'Mano terminata'}</div>}</div>
         {room.phase === 'lobby' && room.players[0]?.isYou && <button className="start-button" onClick={startGame} disabled={room.players.length < 2}>Distribuisci le carte <ArrowRight size={16}/></button>}
