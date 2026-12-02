@@ -3,8 +3,8 @@ import type { Metadata, Viewport } from 'next'
 import './globals.css'
 
 export const metadata: Metadata = {
-  title: "’O Tavolo — Poker napoletano online",
-  description: 'Il gioco di carte napoletane in tempo reale. Crea un tavolo pubblico o privato, invita gli amici e gioca fino a 25 punti.',
+  title: 'Doppio Tris — Gioco di carte napoletane online',
+  description: 'Gioca a Doppio Tris online con le carte napoletane: denari, spade, coppe e bastoni. Crea un tavolo e sfida gli amici.',
   generator: 'v0.app',
   icons: {
     icon: [
