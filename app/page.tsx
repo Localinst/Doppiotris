@@ -59,7 +59,12 @@ export default function Home() {
       JSON.stringify({ ...savedSession, playerToken, playerName: initialName }),
     )
 
-    const socketUrl = ['localhost', '127.0.0.1'].includes(window.location.hostname)
+    const isLocalHost =
+      ['localhost', '127.0.0.1'].includes(window.location.hostname) ||
+      window.location.hostname.startsWith('192.168.') ||
+      window.location.hostname.startsWith('10.') ||
+      window.location.hostname.endsWith('.local')
+    const socketUrl = isLocalHost
       ? window.location.origin
       : process.env.NEXT_PUBLIC_SOCKET_URL || 'https://doppiotris.onrender.com'
 
@@ -210,7 +215,7 @@ export default function Home() {
   }
 
   return (
-    <main className="app-shell">
+    <main className={`app-shell ${room ? 'is-in-game' : 'is-lobby'}`}>
       <Topbar
         connected={connected}
         playerName={playerName}

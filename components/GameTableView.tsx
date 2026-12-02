@@ -134,7 +134,7 @@ export function GameTableView({
     return [...room.players.slice(youIndex + 1), ...room.players.slice(0, youIndex)]
   }, [room.players, youIndex])
 
-  // Distribute opponents clockwise: Left -> Top-Arc -> Right
+  // Distribute opponents clockwise on desktop/tablet: Left -> Top-Arc -> Right
   const { leftOpp, topOpps, rightOpp } = useMemo(() => {
     if (opponents.length === 0) return { leftOpp: null, topOpps: [], rightOpp: null }
     if (opponents.length === 1) return { leftOpp: null, topOpps: [opponents[0]], rightOpp: null }
@@ -229,7 +229,18 @@ export function GameTableView({
           <div className="table-baize">
             <div className="table-inlay-ring" aria-hidden="true" />
 
-            {/* TOP ARC OPPONENTS */}
+            {/* ALL OPPONENTS GRID FOR MOBILE/COMPACT VIEWPORTS */}
+            {opponents.length > 0 && (
+              <div
+                className="felt-mobile-opps"
+                data-count={opponents.length}
+                aria-label="Giocatori al tavolo"
+              >
+                {opponents.map(renderOpponent)}
+              </div>
+            )}
+
+            {/* TOP ARC OPPONENTS (DESKTOP/TABLET) */}
             <div className="felt-top-row">
               {topOpps.length > 0 ? (
                 topOpps.map(renderOpponent)
