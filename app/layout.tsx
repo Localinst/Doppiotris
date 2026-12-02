@@ -4,18 +4,10 @@ import './globals.css'
 
 export const metadata: Metadata = {
   title: 'Doppio Tris — Gioco di carte napoletane online',
-  description: 'Gioca a Doppio Tris online con le carte napoletane: denari, spade, coppe e bastoni. Crea un tavolo e sfida gli amici.',
-  generator: 'v0.app',
+  description:
+    'Gioca a Doppio Tris online con le carte napoletane: denari, coppe, spade e bastoni. Apri un tavolo e sfida i tuoi amici fino a 25 punti.',
   icons: {
     icon: [
-      {
-        url: '/icon-light-32x32.png',
-        media: '(prefers-color-scheme: light)',
-      },
-      {
-        url: '/icon-dark-32x32.png',
-        media: '(prefers-color-scheme: dark)',
-      },
       {
         url: '/icon.svg',
         type: 'image/svg+xml',
@@ -26,8 +18,8 @@ export const metadata: Metadata = {
 }
 
 export const viewport: Viewport = {
-  colorScheme: 'dark',
-  themeColor: '#11140f',
+  colorScheme: 'light',
+  themeColor: '#f3efe6',
 }
 
 export default function RootLayout({
