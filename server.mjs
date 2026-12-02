@@ -1,7 +1,7 @@
 import { createServer } from 'node:http'
 import next from 'next'
 import { Server } from 'socket.io'
-import { randomInt, randomUUID } from 'node:crypto'
+import { randomInt } from 'node:crypto'
 
 const dev = process.env.NODE_ENV !== 'production'
 const hostname = '0.0.0.0'
@@ -11,7 +11,14 @@ const handle = app.getRequestHandler()
 const rooms = new Map()
 const suits = ['denara', 'spade', 'coppe', 'bastoni']
 const ranks = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10']
-const freshDeck = () => suits.flatMap((suit) => ranks.map((rank) => ({ id: `${suit}-${rank}`, suit, rank }))).sort(() => Math.random() - 0.5)
+const freshDeck = () => {
+  const deck = suits.flatMap((suit) => ranks.map((rank) => ({ id: `${suit}-${rank}`, suit, rank })))
+  for (let i = deck.length - 1; i > 0; i--) {
+    const j = randomInt(i + 1)
+    ;[deck[i], deck[j]] = [deck[j], deck[i]]
+  }
+  return deck
+}
 const publicRoom = (room) => ({ code: room.code, name: room.name, players: room.players.length, maxPlayers: room.maxPlayers, status: room.status, host: room.players[0]?.name })
 const roomState = (room, viewerId) => ({
   ...publicRoom(room), players: room.players.map(({ id, name, score, ready, connected, locked }) => ({ id, name, score, ready, connected, locked, isYou: id === viewerId })),
@@ -37,6 +44,17 @@ io.on('connection', (socket) => {
     if (!room || room.status !== 'waiting' || room.players.length >= room.maxPlayers) return reply({ ok: false, error: 'Tavolo non disponibile.' })
     const player = { id: socket.id, name: (playerName || 'Giocatore').slice(0, 18), score: 0, ready: true, connected: true, locked: false, hand: [] }
     room.players.push(player); socket.join(room.code); reply({ ok: true, code: room.code }); emitRoom(io, room); io.emit('rooms:list', [...rooms.values()].filter((r) => !r.isPrivate && r.status === 'waiting').map(publicRoom))
+  })
+  socket.on('room:leave', ({ code }) => {
+    const room = rooms.get(code)
+    if (!room) return
+    room.players = room.players.filter((player) => player.id !== socket.id)
+    socket.leave(code)
+    if (!room.players.length) rooms.delete(code)
+    else {
+      emitRoom(io, room)
+      io.emit('rooms:list', [...rooms.values()].filter((r) => !r.isPrivate && r.status === 'waiting').map(publicRoom))
+    }
   })
   socket.on('room:start', ({ code }, reply = () => {}) => {
     const room = rooms.get(code); if (!room || room.players[0]?.id !== socket.id) return reply({ ok: false, error: 'Solo chi ha creato il tavolo può iniziare.' })
