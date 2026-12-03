@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { ArrowRight, KeyRound, Lock, Plus, RefreshCw, Users } from 'lucide-react'
+import { ArrowRight, Bot, KeyRound, Lock, Plus, RefreshCw, Users } from 'lucide-react'
 import { RULES } from '@/lib/doppio-tris.mjs'
 import type { Card, PublicRoom } from '@/lib/types'
 import { NeapolitanCard } from './NeapolitanCard'
@@ -22,6 +22,7 @@ export function LobbyView({
   onRefreshRooms,
   onCreateRoom,
   onJoinRoom,
+  onStartPractice,
   initialJoinCode = '',
   notice,
   onClearNotice,
@@ -33,6 +34,7 @@ export function LobbyView({
   onRefreshRooms: () => void
   onCreateRoom: (opts: { name: string; maxPlayers: number; isPrivate: boolean }) => void
   onJoinRoom: (code: string) => void
+  onStartPractice: () => void
   initialJoinCode?: string
   notice: string
   onClearNotice: () => void
@@ -77,6 +79,17 @@ export function LobbyView({
               <strong>25 pt</strong>
               <span>Traguardo finale</span>
             </div>
+          </div>
+
+          <div className="hero-practice-cta">
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={!connected}
+              onClick={onStartPractice}
+            >
+              <Bot size={16} /> Allenati contro 4 bot (partita a 5)
+            </button>
           </div>
         </div>
 
@@ -214,6 +227,14 @@ export function LobbyView({
                   onClick={() => onCreateRoom({ name: roomName, maxPlayers, isPrivate })}
                 >
                   <Plus size={16} /> Apri il tavolo e invita gli amici
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-full"
+                  disabled={!connected}
+                  onClick={onStartPractice}
+                >
+                  <Bot size={16} /> Oppure allenati subito (tu + 4 bot)
                 </button>
               </>
             ) : (

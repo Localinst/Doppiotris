@@ -1,10 +1,11 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
   ArrowRight,
   BookOpen,
+  Bot,
   Check,
   Copy,
   Crown,
@@ -15,9 +16,15 @@ import {
   Users,
   X,
 } from 'lucide-react'
-import { RULES, rankHand } from '@/lib/doppio-tris.mjs'
-import type { Player, Room, ShowdownPlayerResult } from '@/lib/types'
+import { RANK_NAMES, RULES, SUIT_NAMES, rankHand } from '@/lib/doppio-tris.mjs'
+import type { Card, Player, Room, ShowdownPlayerResult, TurnEvent } from '@/lib/types'
 import { NeapolitanCard } from './NeapolitanCard'
+
+function formatCardName(card: Card) {
+  const rank = RANK_NAMES[card.rank as keyof typeof RANK_NAMES] || card.rank
+  const suit = SUIT_NAMES[card.suit as keyof typeof SUIT_NAMES] || card.suit
+  return `${rank} di ${suit}`
+}
 
 function OpponentSeat({
   player,
@@ -26,6 +33,7 @@ function OpponentSeat({
   showdownResult,
   isWinner,
   isLeftNeighbor,
+  isPassingNow,
 }: {
   player: Player
   room: Room
@@ -33,22 +41,26 @@ function OpponentSeat({
   showdownResult?: ShowdownPlayerResult
   isWinner: boolean
   isLeftNeighbor: boolean
+  isPassingNow: boolean
 }) {
   const isShowdown = room.phase === 'showdown' || room.phase === 'complete'
   const isHost = room.players[0]?.id === player.id
 
   return (
     <div
-      className={`opp-seat ${isWinner ? 'is-winner' : ''} ${!player.connected ? 'is-offline' : ''}`}
+      className={`opp-seat ${isWinner ? 'is-winner' : ''} ${!player.connected ? 'is-offline' : ''} ${
+        isPassingNow ? 'is-passing-turn' : ''
+      }`}
     >
       <div className="opp-plaque">
         <div className="opp-avatar">
-          {player.name.slice(0, 1).toUpperCase()}
+          {player.isBot ? <Bot size={14} /> : player.name.slice(0, 1).toUpperCase()}
           {isHost && <span className="opp-host-dot" title="Capo tavolo" />}
         </div>
         <div className="opp-meta">
           <div className="opp-name-row">
             <strong>{player.name}</strong>
+            {player.isBot && <span className="opp-bot-tag">BOT</span>}
             {isLeftNeighbor && room.phase === 'playing' && (
               <span className="opp-dir-tag" title="Alla tua sinistra">
                 SX
@@ -60,10 +72,17 @@ function OpponentSeat({
       </div>
 
       {room.phase === 'playing' && (
-        <div className="opp-cards">
-          <NeapolitanCard back size="xs" />
-          <NeapolitanCard back size="xs" />
-          <NeapolitanCard back size="xs" />
+        <div className="opp-cards-stage">
+          <div className="opp-cards">
+            <NeapolitanCard back size="xs" />
+            <NeapolitanCard back size="xs" />
+            <NeapolitanCard back size="xs" />
+          </div>
+          {isPassingNow && (
+            <div className="opp-flying-pass" aria-hidden="true">
+              <NeapolitanCard back size="xs" />
+            </div>
+          )}
         </div>
       )}
 
@@ -124,6 +143,41 @@ export function GameTableView({
 }) {
   const [copiedMode, setCopiedMode] = useState<'code' | 'link' | null>(null)
   const [rulesModalOpen, setRulesModalOpen] = useState(false)
+  const [turnAnim, setTurnAnim] = useState<{
+    seq: number
+    boardIndex: number
+    passedIds: Set<string>
+    myPass: TurnEvent['myPass']
+  } | null>(null)
+  const [passToast, setPassToast] = useState<TurnEvent['myPass'] | null>(null)
+  const seenTurnSeqRef = useRef<number>(room.lastTurn?.seq || 0)
+
+  useEffect(() => {
+    const turn = room.lastTurn
+    if (!turn) {
+      seenTurnSeqRef.current = 0
+      setTurnAnim(null)
+      setPassToast(null)
+      return
+    }
+    if (turn.seq !== seenTurnSeqRef.current) {
+      seenTurnSeqRef.current = turn.seq
+      setTurnAnim({
+        seq: turn.seq,
+        boardIndex: room.board.length - 1,
+        passedIds: new Set(turn.passedPlayerIds),
+        myPass: turn.myPass,
+      })
+      if (turn.myPass) setPassToast(turn.myPass)
+
+      const animTimer = window.setTimeout(() => setTurnAnim(null), 1350)
+      const toastTimer = window.setTimeout(() => setPassToast(null), 3400)
+      return () => {
+        window.clearTimeout(animTimer)
+        window.clearTimeout(toastTimer)
+      }
+    }
+  }, [room.lastTurn, room.board.length])
 
   const youIndex = room.players.findIndex((p) => p.isYou)
   const you = youIndex >= 0 ? room.players[youIndex] : undefined
@@ -134,7 +188,6 @@ export function GameTableView({
     return [...room.players.slice(youIndex + 1), ...room.players.slice(0, youIndex)]
   }, [room.players, youIndex])
 
-  // Distribute opponents clockwise on desktop/tablet: Left -> Top-Arc -> Right
   const { leftOpp, topOpps, rightOpp } = useMemo(() => {
     if (opponents.length === 0) return { leftOpp: null, topOpps: [], rightOpp: null }
     if (opponents.length === 1) return { leftOpp: null, topOpps: [opponents[0]], rightOpp: null }
@@ -194,9 +247,12 @@ export function GameTableView({
         showdownResult={resultByPlayer.get(opp.id)}
         isWinner={winnerIds.has(opp.id)}
         isLeftNeighbor={leftNeighbor?.id === opp.id}
+        isPassingNow={Boolean(turnAnim?.passedIds.has(opp.id))}
       />
     )
   }
+
+  const hasPassThisTurn = Boolean(turnAnim && turnAnim.passedIds.size > 0)
 
   return (
     <div className="game-wrap">
@@ -207,16 +263,22 @@ export function GameTableView({
 
         <div className="table-identity">
           <span className="table-title">{room.name}</span>
-          <button
-            type="button"
-            className="table-code-pill"
-            onClick={() => copyText(room.code, 'code')}
-            title="Copia codice tavolo"
-          >
-            <span>CODICE</span>
-            <b>{room.code}</b>
-            {copiedMode === 'code' ? <Check size={13} /> : <Copy size={13} />}
-          </button>
+          {room.isPractice ? (
+            <span className="practice-pill">
+              <Bot size={13} /> ALLENAMENTO 5 GIOCATORI
+            </span>
+          ) : (
+            <button
+              type="button"
+              className="table-code-pill"
+              onClick={() => copyText(room.code, 'code')}
+              title="Copia codice tavolo"
+            >
+              <span>CODICE</span>
+              <b>{room.code}</b>
+              {copiedMode === 'code' ? <Check size={13} /> : <Copy size={13} />}
+            </button>
+          )}
         </div>
 
         <div className="goal-pill">
@@ -267,7 +329,10 @@ export function GameTableView({
 
                 <div className="board-deck-area">
                   {room.phase !== 'lobby' && (
-                    <div className="deck-pile" title="Mazzo napoletano">
+                    <div
+                      className={`deck-pile ${turnAnim && turnAnim.boardIndex >= 0 ? 'is-drawing' : ''}`}
+                      title="Mazzo napoletano"
+                    >
                       <NeapolitanCard back size="sm" />
                       <span>Mazzo</span>
                     </div>
@@ -276,7 +341,16 @@ export function GameTableView({
                   <div className="board-slots-row">
                     {[0, 1, 2].map((slot) =>
                       room.board[slot] ? (
-                        <div key={room.board[slot].id} className="board-card-wrap">
+                        <div
+                          key={`${room.hand}-${room.board[slot].id}`}
+                          className={`board-card-wrap ${
+                            turnAnim?.boardIndex === slot
+                              ? hasPassThisTurn
+                                ? 'is-dealing is-dealing-delayed'
+                                : 'is-dealing'
+                              : ''
+                          }`}
+                        >
                           <NeapolitanCard card={room.board[slot]} size="md" />
                         </div>
                       ) : (
@@ -288,6 +362,16 @@ export function GameTableView({
                   </div>
                 </div>
 
+                {passToast && room.phase === 'playing' && (
+                  <div className="pass-feedback-pill" role="status">
+                    <span>
+                      Passata <b>{formatCardName(passToast.passedCard)}</b> → {passToast.toPlayerName}
+                      {' · '}Ricevuta <b>{formatCardName(passToast.receivedCard)}</b> da{' '}
+                      {passToast.fromPlayerName}
+                    </span>
+                  </div>
+                )}
+
                 {room.phase === 'lobby' && (
                   <p className="stage-caption">
                     {room.players.length < 2
@@ -298,7 +382,7 @@ export function GameTableView({
                   </p>
                 )}
 
-                {room.phase === 'playing' && (
+                {room.phase === 'playing' && !passToast && (
                   <p className="stage-caption">
                     {myAction
                       ? pendingPlayers.length > 0
@@ -398,9 +482,7 @@ export function GameTableView({
                     {liveHandEval && (
                       <div className="live-combo-pill">
                         <span>{room.phase === 'playing' ? 'Punto attuale:' : 'Tua mano:'}</span>
-                        <strong>
-                          {myShowdown ? myShowdown.title : liveHandEval.title}
-                        </strong>
+                        <strong>{myShowdown ? myShowdown.title : liveHandEval.title}</strong>
                         {(myShowdown?.value ?? liveHandEval.value) > 0 && (
                           <b>+{myShowdown ? myShowdown.value : liveHandEval.value}</b>
                         )}
@@ -408,22 +490,37 @@ export function GameTableView({
                     )}
                   </div>
 
-                  <div className="my-hand-row">
-                    {room.myHand.map((card, i) => (
-                      <NeapolitanCard
-                        key={card.id}
-                        card={card}
-                        size="lg"
-                        selected={selectedCard === i}
-                        disabled={!canPlay || Boolean(you?.locked)}
-                        badge={selectedCard === i ? 'PASSA' : undefined}
-                        onClick={
-                          canPlay && !you?.locked
-                            ? () => onSelectCard(selectedCard === i ? null : i)
-                            : undefined
-                        }
-                      />
-                    ))}
+                  <div className="my-hand-stage">
+                    {turnAnim?.myPass && (
+                      <div className="my-pass-ghost" aria-hidden="true">
+                        <NeapolitanCard card={turnAnim.myPass.passedCard} size="md" />
+                      </div>
+                    )}
+
+                    <div className="my-hand-row">
+                      {room.myHand.map((card, i) => {
+                        const isArriving = turnAnim?.myPass?.receivedCard.id === card.id
+                        return (
+                          <div
+                            key={card.id}
+                            className={`my-hand-slot ${isArriving ? 'is-card-arriving' : ''}`}
+                          >
+                            <NeapolitanCard
+                              card={card}
+                              size="lg"
+                              selected={selectedCard === i}
+                              disabled={!canPlay || Boolean(you?.locked)}
+                              badge={selectedCard === i ? 'PASSA' : undefined}
+                              onClick={
+                                canPlay && !you?.locked
+                                  ? () => onSelectCard(selectedCard === i ? null : i)
+                                  : undefined
+                              }
+                            />
+                          </div>
+                        )
+                      })}
+                    </div>
                   </div>
 
                   {room.phase === 'playing' && (
@@ -500,6 +597,7 @@ export function GameTableView({
                     <div className="standing-name">
                       <strong>{p.name}</strong>
                       {p.isYou && <span className="tag-you">TU</span>}
+                      {p.isBot && <span className="tag-bot">BOT</span>}
                       {!p.connected && <span className="tag-off">OFF</span>}
                     </div>
                     <div className="standing-bar">
@@ -515,36 +613,51 @@ export function GameTableView({
             </div>
           </div>
 
-          <div className="paper-panel sidebar-card">
-            <div className="sidebar-head">
-              <div>
-                <span className="kicker">INVITO RAPIDO</span>
-                <h3>Porta gli amici</h3>
+          {room.isPractice ? (
+            <div className="paper-panel sidebar-card">
+              <div className="sidebar-head">
+                <div>
+                  <span className="kicker">ALLENAMENTO</span>
+                  <h3>Tavolo vs 4 Bot</h3>
+                </div>
+                <Bot size={16} className="muted-icon" />
               </div>
-              <Users size={16} className="muted-icon" />
+              <p className="sidebar-desc">
+                Stai giocando una partita a 5 contro Ciro, Elena, Marco e Sofia. I bot ragionano in base al punto e al banco.
+              </p>
             </div>
-            <p className="sidebar-desc">
-              Condividi il codice o copia il link diretto per sedersi a questo tavolo.
-            </p>
-            <div className="invite-actions">
-              <button
-                type="button"
-                className="code-copy-box"
-                onClick={() => copyText(room.code, 'code')}
-              >
-                <span>{room.code}</span>
-                <small>{copiedMode === 'code' ? 'Copiato' : 'Copia codice'}</small>
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary btn-full btn-sm"
-                onClick={() => copyText(inviteUrl, 'link')}
-              >
-                {copiedMode === 'link' ? <Check size={14} /> : <Link2 size={14} />}
-                {copiedMode === 'link' ? 'Link copiato negli appunti' : 'Copia link d’invito'}
-              </button>
+          ) : (
+            <div className="paper-panel sidebar-card">
+              <div className="sidebar-head">
+                <div>
+                  <span className="kicker">INVITO RAPIDO</span>
+                  <h3>Porta gli amici</h3>
+                </div>
+                <Users size={16} className="muted-icon" />
+              </div>
+              <p className="sidebar-desc">
+                Condividi il codice o copia il link diretto per sedersi a questo tavolo.
+              </p>
+              <div className="invite-actions">
+                <button
+                  type="button"
+                  className="code-copy-box"
+                  onClick={() => copyText(room.code, 'code')}
+                >
+                  <span>{room.code}</span>
+                  <small>{copiedMode === 'code' ? 'Copiato' : 'Copia codice'}</small>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-full btn-sm"
+                  onClick={() => copyText(inviteUrl, 'link')}
+                >
+                  {copiedMode === 'link' ? <Check size={14} /> : <Link2 size={14} />}
+                  {copiedMode === 'link' ? 'Link copiato negli appunti' : 'Copia link d’invito'}
+                </button>
+              </div>
             </div>
-          </div>
+          )}
 
           <div className="paper-panel sidebar-card">
             <div className="sidebar-head">

@@ -14,6 +14,7 @@ export type Player = {
   connected: boolean
   locked: boolean
   isYou: boolean
+  isBot?: boolean
 }
 
 export type ShowdownPlayerResult = {
@@ -32,6 +33,21 @@ export type WinnerResult = {
   title: string
 }
 
+export type TurnEvent = {
+  seq: number
+  passedPlayerIds: string[]
+  heldPlayerIds: string[]
+  boardCard: Card | null
+  myPass: {
+    passedCard: Card
+    receivedCard: Card
+    fromPlayerId: string
+    fromPlayerName: string
+    toPlayerId: string
+    toPlayerName: string
+  } | null
+}
+
 export type Room = {
   code: string
   name: string
@@ -41,9 +57,11 @@ export type Room = {
   phase: 'lobby' | 'playing' | 'showdown' | 'complete'
   hand: number
   round: number
+  isPractice?: boolean
   board: Card[]
   myHand: Card[]
   actions: { playerId: string; type: 'hold' | 'pass' }[]
+  lastTurn: TurnEvent | null
   lastResult: {
     winners: WinnerResult[]
     results: ShowdownPlayerResult[]

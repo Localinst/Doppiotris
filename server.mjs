@@ -2,7 +2,7 @@ import { createServer } from 'node:http'
 import next from 'next'
 import { Server } from 'socket.io'
 import { randomInt } from 'node:crypto'
-import { RANKS, SUITS, rankHand } from './lib/doppio-tris.mjs'
+import { RANKS, SUITS, chooseBotAction, rankHand } from './lib/doppio-tris.mjs'
 
 const dev = process.env.NODE_ENV !== 'production'
 const hostname = '0.0.0.0'
@@ -10,6 +10,9 @@ const port = Number(process.env.PORT || 3000)
 const app = next({ dev, hostname, port })
 const handle = app.getRequestHandler()
 const rooms = new Map()
+const botTimers = new Map()
+
+const BOT_NAMES = ['Ciro', 'Elena', 'Marco', 'Sofia']
 
 const freshDeck = () => {
   const deck = SUITS.flatMap((suit) => RANKS.map((rank) => ({ id: `${suit}-${rank}`, suit, rank })))
@@ -32,34 +35,95 @@ const publicRoom = (room) => ({
 const getPublicRooms = () =>
   [...rooms.values()].filter((r) => !r.isPrivate && r.status === 'waiting').map(publicRoom)
 
-const roomState = (room, viewerId) => ({
-  ...publicRoom(room),
-  players: room.players.map(({ id, name, score, ready, connected, locked }) => ({
-    id,
-    name,
-    score,
-    ready,
-    connected,
-    locked,
-    isYou: id === viewerId,
-  })),
-  phase: room.phase,
-  hand: room.hand,
-  round: room.round,
-  board: room.board,
-  myHand: room.players.find((p) => p.id === viewerId)?.hand || [],
-  actions: room.actions.map(({ playerId, type }) => ({ playerId, type })),
-  lastResult: room.lastResult,
-})
+const roomState = (room, viewerId) => {
+  const lastTurn = room.lastTurn
+    ? {
+        seq: room.lastTurn.seq,
+        passedPlayerIds: room.lastTurn.passedPlayerIds,
+        heldPlayerIds: room.lastTurn.heldPlayerIds,
+        boardCard: room.lastTurn.boardCard,
+        myPass: room.lastTurn.passByPlayer.get(viewerId) || null,
+      }
+    : null
+
+  return {
+    ...publicRoom(room),
+    players: room.players.map(({ id, name, score, ready, connected, locked, isBot }) => ({
+      id,
+      name,
+      score,
+      ready,
+      connected,
+      locked,
+      isYou: id === viewerId,
+      isBot: Boolean(isBot),
+    })),
+    phase: room.phase,
+    hand: room.hand,
+    round: room.round,
+    isPractice: Boolean(room.isPractice),
+    board: room.board,
+    myHand: room.players.find((p) => p.id === viewerId)?.hand || [],
+    actions: room.actions.map(({ playerId, type }) => ({ playerId, type })),
+    lastTurn,
+    lastResult: room.lastResult,
+  }
+}
 
 const emitRoom = (io, room) =>
-  room.players.forEach((p) => io.to(p.id).emit('room:state', roomState(room, p.id)))
+  room.players.forEach((p) => {
+    if (!p.isBot) io.to(p.id).emit('room:state', roomState(room, p.id))
+  })
 
 const codeFor = () => {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
   let code = ''
   for (let i = 0; i < 5; i++) code += chars[randomInt(chars.length)]
   return rooms.has(code) ? codeFor() : code
+}
+
+function clearBotTimers(code) {
+  const timers = botTimers.get(code)
+  if (timers) {
+    timers.forEach((t) => clearTimeout(t))
+    botTimers.delete(code)
+  }
+}
+
+function scheduleBotActions(io, room) {
+  clearBotTimers(room.code)
+  if (room.phase !== 'playing') return
+
+  const pendingBots = room.players.filter(
+    (p) => p.isBot && !room.actions.some((a) => a.playerId === p.id),
+  )
+  if (pendingBots.length === 0) return
+
+  const timers = []
+  pendingBots.forEach((bot, idx) => {
+    const delay = 450 + idx * 240 + randomInt(320)
+    const timer = setTimeout(() => {
+      const liveRoom = rooms.get(room.code)
+      if (!liveRoom || liveRoom.phase !== 'playing') return
+      const liveBot = liveRoom.players.find((p) => p.id === bot.id)
+      if (!liveBot || liveRoom.actions.some((a) => a.playerId === bot.id)) return
+
+      const decision = chooseBotAction(liveBot.hand, liveRoom.board, liveBot.locked, liveRoom.round)
+      liveRoom.actions.push({
+        playerId: liveBot.id,
+        type: decision.type,
+        cardIndex: decision.cardIndex,
+      })
+
+      const turned = resolveTurn(liveRoom)
+      emitRoom(io, liveRoom)
+      if (turned && liveRoom.phase === 'playing') {
+        scheduleBotActions(io, liveRoom)
+      }
+    }, delay)
+    timers.push(timer)
+  })
+  botTimers.set(room.code, timers)
 }
 
 function dealHand(room) {
@@ -69,6 +133,7 @@ function dealHand(room) {
   room.deck = freshDeck()
   room.board = []
   room.actions = []
+  room.lastTurn = null
   room.lastResult = null
   room.players.forEach((p) => {
     p.hand = [room.deck.pop(), room.deck.pop(), room.deck.pop()]
@@ -84,6 +149,10 @@ function resolveTurn(room) {
     .map((player) => ({ player, action: actionByPlayer.get(player.id) }))
     .filter(({ action }) => action?.type === 'pass')
 
+  const passByPlayer = new Map()
+  const passedPlayerIds = passers.map(({ player }) => player.id)
+  const heldPlayerIds = room.actions.filter((a) => a.type === 'hold').map((a) => a.playerId)
+
   if (passers.length > 0) {
     const sent = passers.map(({ player, action }) => ({
       player,
@@ -93,9 +162,18 @@ function resolveTurn(room) {
       const idx = player.hand.findIndex((c) => c.id === card.id)
       if (idx !== -1) player.hand.splice(idx, 1)
     })
-    sent.forEach(({ card }, i) => {
+    sent.forEach(({ player: sender, card: sentCard }, i) => {
       const recipient = sent[(i + 1) % sent.length].player
-      recipient.hand.push(card)
+      const receivedFromEntry = sent[(i - 1 + sent.length) % sent.length]
+      recipient.hand.push(sentCard)
+      passByPlayer.set(sender.id, {
+        passedCard: sentCard,
+        receivedCard: receivedFromEntry.card,
+        fromPlayerId: receivedFromEntry.player.id,
+        fromPlayerName: receivedFromEntry.player.name,
+        toPlayerId: recipient.id,
+        toPlayerName: recipient.name,
+      })
     })
   }
 
@@ -106,8 +184,17 @@ function resolveTurn(room) {
       if (p) p.locked = true
     })
 
-  room.board.push(room.deck.pop())
+  const boardCard = room.deck.pop()
+  room.board.push(boardCard)
   room.actions = []
+  room.turnSeq = (room.turnSeq || 0) + 1
+  room.lastTurn = {
+    seq: room.turnSeq,
+    passedPlayerIds,
+    heldPlayerIds,
+    boardCard,
+    passByPlayer,
+  }
 
   if (room.board.length >= 3) {
     room.phase = 'showdown'
@@ -164,10 +251,12 @@ io.on('connection', (socket) => {
       name: (name || 'Tavolo napoletano').trim().slice(0, 32) || 'Tavolo napoletano',
       maxPlayers: Math.min(6, Math.max(2, Number(maxPlayers) || 4)),
       isPrivate: Boolean(isPrivate),
+      isPractice: false,
       status: 'waiting',
       phase: 'lobby',
       hand: 0,
       round: 0,
+      turnSeq: 0,
       deck: [],
       board: [],
       actions: [],
@@ -183,6 +272,7 @@ io.on('connection', (socket) => {
           hand: [],
         },
       ],
+      lastTurn: null,
       lastResult: null,
     }
     rooms.set(code, room)
@@ -190,6 +280,64 @@ io.on('connection', (socket) => {
     reply({ ok: true, code })
     emitRoom(io, room)
     io.emit('rooms:list', getPublicRooms())
+  })
+
+  socket.on('room:practice', ({ playerName, playerToken }, reply = () => {}) => {
+    const code = codeFor()
+    const token =
+      typeof playerToken === 'string' && playerToken.length >= 16 && playerToken.length <= 128
+        ? playerToken
+        : socket.id
+
+    const bots = BOT_NAMES.map((botName, i) => ({
+      id: `bot-${code}-${i + 1}`,
+      playerToken: `bot-token-${code}-${i + 1}`,
+      name: botName,
+      score: 0,
+      ready: true,
+      connected: true,
+      locked: false,
+      isBot: true,
+      hand: [],
+    }))
+
+    const room = {
+      code,
+      name: 'Allenamento vs 4 Bot',
+      maxPlayers: 5,
+      isPrivate: true,
+      isPractice: true,
+      status: 'playing',
+      phase: 'playing',
+      hand: 1,
+      round: 1,
+      turnSeq: 0,
+      deck: [],
+      board: [],
+      actions: [],
+      players: [
+        {
+          id: socket.id,
+          playerToken: token,
+          name: (playerName || 'Giocatore').trim().slice(0, 18) || 'Giocatore',
+          score: 0,
+          ready: true,
+          connected: true,
+          locked: false,
+          hand: [],
+        },
+        ...bots,
+      ],
+      lastTurn: null,
+      lastResult: null,
+    }
+
+    dealHand(room)
+    rooms.set(code, room)
+    socket.join(code)
+    reply({ ok: true, code })
+    emitRoom(io, room)
+    scheduleBotActions(io, room)
   })
 
   socket.on('room:join', ({ code, playerName, playerToken }, reply = () => {}) => {
@@ -216,6 +364,7 @@ io.on('connection', (socket) => {
       return
     }
 
+    if (room.isPractice) return reply({ ok: false, error: 'Questo è un tavolo di allenamento privato.' })
     if (room.status !== 'waiting') return reply({ ok: false, error: 'La partita è già iniziata.' })
     if (room.players.length >= room.maxPlayers) return reply({ ok: false, error: 'Questo tavolo è al completo.' })
 
@@ -259,22 +408,27 @@ io.on('connection', (socket) => {
     room.actions = room.actions.filter((action) => action.playerId !== socket.id)
     socket.leave(code)
 
-    if (!room.players.length) {
+    const hasHumans = room.players.some((p) => !p.isBot)
+    if (!room.players.length || !hasHumans) {
+      clearBotTimers(room.code)
       rooms.delete(code)
     } else {
       if (room.phase === 'playing' && room.players.length < 2) {
+        clearBotTimers(room.code)
         room.phase = 'lobby'
         room.status = 'waiting'
         room.round = 0
         room.board = []
         room.actions = []
+        room.lastTurn = null
         room.lastResult = null
         room.players.forEach((p) => {
           p.hand = []
           p.locked = false
         })
       } else if (room.phase === 'playing') {
-        resolveTurn(room)
+        const turned = resolveTurn(room)
+        if (turned && room.phase === 'playing') scheduleBotActions(io, room)
       }
       emitRoom(io, room)
     }
@@ -293,6 +447,7 @@ io.on('connection', (socket) => {
     dealHand(room)
     emitRoom(io, room)
     io.emit('rooms:list', getPublicRooms())
+    scheduleBotActions(io, room)
     reply({ ok: true })
   })
 
@@ -304,6 +459,7 @@ io.on('connection', (socket) => {
     room.hand += 1
     dealHand(room)
     emitRoom(io, room)
+    scheduleBotActions(io, room)
     reply({ ok: true })
   })
 
@@ -318,6 +474,7 @@ io.on('connection', (socket) => {
     room.hand = 1
     dealHand(room)
     emitRoom(io, room)
+    scheduleBotActions(io, room)
     reply({ ok: true })
   })
 
@@ -334,8 +491,11 @@ io.on('connection', (socket) => {
       return reply({ ok: false, error: 'Seleziona una carta.' })
     }
     room.actions.push({ playerId: socket.id, type, cardIndex })
-    resolveTurn(room)
+    const turned = resolveTurn(room)
     emitRoom(io, room)
+    if (turned && room.phase === 'playing') {
+      scheduleBotActions(io, room)
+    }
     reply({ ok: true })
   })
 

@@ -190,6 +190,21 @@ export default function Home() {
     }
   }
 
+  const startPractice = async () => {
+    const cleanName = playerName.trim() || 'Giocatore'
+    if (!playerName.trim()) updateName(cleanName)
+    const result = await request('room:practice', {
+      playerName: cleanName,
+      playerToken: playerTokenRef.current,
+    })
+    if (!result.ok) {
+      setNotice(result.error || 'Impossibile avviare la partita di allenamento.')
+    } else {
+      if (result.code) saveRoomSession(result.code)
+      setNotice('')
+    }
+  }
+
   const startGame = async () => {
     const result = await request('room:start', { code: room?.code })
     if (!result.ok) setNotice(result.error || '')
@@ -233,6 +248,7 @@ export default function Home() {
           onRefreshRooms={() => socket?.emit('rooms:list:request')}
           onCreateRoom={createRoom}
           onJoinRoom={enterRoom}
+          onStartPractice={startPractice}
           initialJoinCode={initialJoinCode}
           notice={notice}
           onClearNotice={() => setNotice('')}

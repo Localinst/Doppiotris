@@ -574,6 +574,10 @@ button:disabled {
   color: var(--ink-muted);
 }
 
+.hero-practice-cta {
+  margin-top: 18px;
+}
+
 .hero-felt-preview {
   display: flex;
   justify-content: center;
@@ -1123,6 +1127,21 @@ button:disabled {
   letter-spacing: 0.1em;
 }
 
+.practice-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  background: #0e2e21;
+  border: 1px solid #d5b46759;
+  color: var(--brass-bright);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+
 .goal-pill {
   font-size: 11px;
   letter-spacing: 0.08em;
@@ -1307,6 +1326,46 @@ button:disabled {
   flex-shrink: 0;
 }
 
+.opp-bot-tag {
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: #235e45;
+  color: #d6efe0;
+  flex-shrink: 0;
+}
+
+.opp-cards-stage {
+  position: relative;
+  display: inline-flex;
+  justify-content: center;
+}
+
+.opp-flying-pass {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  pointer-events: none;
+  z-index: 6;
+  animation: opp-pass-glide 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes opp-pass-glide {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 0) scale(0.92) rotate(0deg);
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-115%, 24px) scale(0.84) rotate(-14deg);
+  }
+}
+
 .opp-score {
   font-size: 10px;
   color: #d6c596;
@@ -1418,6 +1477,74 @@ button:disabled {
 
 .deck-pile .ncard-back {
   box-shadow: -3px 3px 0 #d9d0bd, -5px 5px 10px #06181088;
+}
+
+.deck-pile.is-drawing .ncard-back {
+  animation: deck-draw-nudge 0.45s ease-out;
+}
+
+@keyframes deck-draw-nudge {
+  0% {
+    transform: translate(0, 0) scale(1);
+  }
+  40% {
+    transform: translate(8px, -6px) rotate(4deg) scale(1.04);
+  }
+  100% {
+    transform: translate(0, 0) scale(1);
+  }
+}
+
+.board-card-wrap.is-dealing {
+  animation: board-card-deal 0.62s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.board-card-wrap.is-dealing-delayed {
+  animation-delay: 0.28s;
+}
+
+@keyframes board-card-deal {
+  0% {
+    opacity: 0;
+    transform: translate(-76px, -20px) rotate(-13deg) scale(0.76);
+    filter: drop-shadow(0 14px 20px #0008);
+  }
+  65% {
+    opacity: 1;
+    transform: translate(3px, -3px) rotate(2deg) scale(1.05);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(0, 0) rotate(0deg) scale(1);
+    filter: drop-shadow(0 0 0 transparent);
+  }
+}
+
+.pass-feedback-pill {
+  padding: 6px 13px;
+  border-radius: 999px;
+  background: #0a2218eb;
+  border: 1px solid var(--brass-bright);
+  color: #f4efe3;
+  font-size: 12px;
+  text-align: center;
+  box-shadow: 0 6px 18px #04140d66;
+  animation: fade-slide-in 0.28s ease-out;
+}
+
+.pass-feedback-pill b {
+  color: var(--brass-bright);
+}
+
+@keyframes fade-slide-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .deck-pile span {
@@ -1583,6 +1710,56 @@ button:disabled {
 .live-combo-pill b {
   color: var(--brass-bright);
   font-family: var(--font-serif);
+}
+
+.my-hand-stage {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  width: 100%;
+}
+
+.my-pass-ghost {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  pointer-events: none;
+  z-index: 8;
+  animation: card-pass-out-left 0.72s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes card-pass-out-left {
+  0% {
+    opacity: 0.96;
+    transform: translate(-50%, 0) scale(1) rotate(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-220%, -140px) scale(0.62) rotate(-18deg);
+  }
+}
+
+.my-hand-slot.is-card-arriving {
+  animation: card-arrive-hand 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.my-hand-slot.is-card-arriving .ncard {
+  box-shadow: 0 0 0 2.5px var(--brass-bright), 0 12px 24px #04140d88;
+}
+
+@keyframes card-arrive-hand {
+  0% {
+    opacity: 0;
+    transform: translate(90px, -70px) rotate(14deg) scale(0.76);
+  }
+  65% {
+    opacity: 1;
+    transform: translate(-4px, -4px) rotate(-2deg) scale(1.04);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(0, 0) rotate(0deg) scale(1);
+  }
 }
 
 .my-hand-row {
@@ -1806,6 +1983,15 @@ button:disabled {
   border-radius: 4px;
   background: #dcebe0;
   color: var(--forest);
+}
+
+.tag-bot {
+  font-size: 9px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #1b523b;
+  color: #cbe6d5;
 }
 
 .tag-off {
