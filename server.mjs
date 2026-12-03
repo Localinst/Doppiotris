@@ -12,7 +12,29 @@ const handle = app.getRequestHandler()
 const rooms = new Map()
 const botTimers = new Map()
 
-const BOT_NAMES = ['Ciro', 'Elena', 'Marco', 'Sofia']
+const BOT_NAMES = ['Ciro', 'Elena', 'Marco', 'Sofia', 'Luca']
+
+function createBotsForRoom(room, count) {
+  const usedNames = new Set(room.players.map((p) => p.name.toLowerCase()))
+  const availableNames = BOT_NAMES.filter((name) => !usedNames.has(name.toLowerCase()))
+  const created = []
+  for (let i = 0; i < count; i++) {
+    const botName = availableNames[i] || `Bot ${i + 1}`
+    created.push({
+      id: `bot-${room.code}-${Date.now()}-${i + 1}`,
+      playerToken: `bot-token-${room.code}-${i + 1}`,
+      name: botName,
+      score: 0,
+      ready: true,
+      connected: true,
+      locked: false,
+      hasPrivilege: false,
+      isBot: true,
+      hand: [],
+    })
+  }
+  return created
+}
 
 const freshDeck = () => {
   const deck = SUITS.flatMap((suit) => RANKS.map((rank) => ({ id: `${suit}-${rank}`, suit, rank })))
@@ -41,6 +63,7 @@ const roomState = (room, viewerId) => {
         seq: room.lastTurn.seq,
         passedPlayerIds: room.lastTurn.passedPlayerIds,
         heldPlayerIds: room.lastTurn.heldPlayerIds,
+        soloDrawPlayerId: room.lastTurn.soloDrawPlayerId,
         boardCard: room.lastTurn.boardCard,
         myPass: room.lastTurn.passByPlayer.get(viewerId) || null,
       }
@@ -48,13 +71,14 @@ const roomState = (room, viewerId) => {
 
   return {
     ...publicRoom(room),
-    players: room.players.map(({ id, name, score, ready, connected, locked, isBot }) => ({
+    players: room.players.map(({ id, name, score, ready, connected, locked, hasPrivilege, isBot }) => ({
       id,
       name,
       score,
       ready,
       connected,
       locked,
+      hasPrivilege: Boolean(hasPrivilege),
       isYou: id === viewerId,
       isBot: Boolean(isBot),
     })),
@@ -135,9 +159,11 @@ function dealHand(room) {
   room.actions = []
   room.lastTurn = null
   room.lastResult = null
+  const winnersSet = room.prevWinnerIds || new Set()
   room.players.forEach((p) => {
     p.hand = [room.deck.pop(), room.deck.pop(), room.deck.pop()]
     p.locked = false
+    p.hasPrivilege = winnersSet.has(p.id)
   })
 }
 
@@ -152,8 +178,27 @@ function resolveTurn(room) {
   const passByPlayer = new Map()
   const passedPlayerIds = passers.map(({ player }) => player.id)
   const heldPlayerIds = room.actions.filter((a) => a.type === 'hold').map((a) => a.playerId)
+  let soloDrawPlayerId = null
 
-  if (passers.length > 0) {
+  if (passers.length === 1) {
+    // Only one player wants to exchange: discard chosen card and draw top card of the deck
+    const { player, action } = passers[0]
+    const discarded = player.hand[action.cardIndex]
+    const idx = player.hand.findIndex((c) => c.id === discarded.id)
+    if (idx !== -1) player.hand.splice(idx, 1)
+    const drawn = room.deck.pop()
+    if (drawn) player.hand.push(drawn)
+    soloDrawPlayerId = player.id
+    passByPlayer.set(player.id, {
+      passedCard: discarded,
+      receivedCard: drawn || discarded,
+      fromDeck: true,
+      fromPlayerId: 'deck',
+      fromPlayerName: 'Mazzo',
+      toPlayerId: 'deck',
+      toPlayerName: 'Scarti',
+    })
+  } else if (passers.length > 1) {
     const sent = passers.map(({ player, action }) => ({
       player,
       card: player.hand[action.cardIndex],
@@ -169,6 +214,7 @@ function resolveTurn(room) {
       passByPlayer.set(sender.id, {
         passedCard: sentCard,
         receivedCard: receivedFromEntry.card,
+        fromDeck: false,
         fromPlayerId: receivedFromEntry.player.id,
         fromPlayerName: receivedFromEntry.player.name,
         toPlayerId: recipient.id,
@@ -177,31 +223,38 @@ function resolveTurn(room) {
     })
   }
 
+  // Only non-privileged players get locked when holding; previous hand winners stay free to change their mind
   room.actions
     .filter((a) => a.type === 'hold')
     .forEach((a) => {
       const p = room.players.find((pl) => pl.id === a.playerId)
-      if (p) p.locked = true
+      if (p && !p.hasPrivilege) p.locked = true
     })
 
-  const boardCard = room.deck.pop()
-  room.board.push(boardCard)
+  // Reveal board cards on turns 1, 2, 3; Turn 4 happens with all 3 board cards visible, then showdown
+  let boardCard = null
+  const isFinalTurnAfterThirdBoardCard = room.board.length >= 3
+  if (!isFinalTurnAfterThirdBoardCard) {
+    boardCard = room.deck.pop()
+    room.board.push(boardCard)
+    room.round += 1
+  }
+
   room.actions = []
   room.turnSeq = (room.turnSeq || 0) + 1
   room.lastTurn = {
     seq: room.turnSeq,
     passedPlayerIds,
     heldPlayerIds,
+    soloDrawPlayerId,
     boardCard,
     passByPlayer,
   }
 
-  if (room.board.length >= 3) {
+  if (isFinalTurnAfterThirdBoardCard) {
     room.phase = 'showdown'
     room.status = 'finished'
     room.lastResult = settle(room)
-  } else {
-    room.round += 1
   }
 
   return true
@@ -220,6 +273,7 @@ function settle(room) {
     const p = room.players.find((x) => x.id === w.id)
     if (p) p.score += best
   })
+  room.prevWinnerIds = new Set(winners.map((w) => w.id))
   room.lastResult = {
     winners: winners.map((w) => {
       const p = room.players.find((x) => x.id === w.id)
@@ -260,6 +314,7 @@ io.on('connection', (socket) => {
       deck: [],
       board: [],
       actions: [],
+      prevWinnerIds: new Set(),
       players: [
         {
           id: socket.id,
@@ -269,6 +324,7 @@ io.on('connection', (socket) => {
           ready: true,
           connected: true,
           locked: false,
+          hasPrivilege: false,
           hand: [],
         },
       ],
@@ -289,18 +345,6 @@ io.on('connection', (socket) => {
         ? playerToken
         : socket.id
 
-    const bots = BOT_NAMES.map((botName, i) => ({
-      id: `bot-${code}-${i + 1}`,
-      playerToken: `bot-token-${code}-${i + 1}`,
-      name: botName,
-      score: 0,
-      ready: true,
-      connected: true,
-      locked: false,
-      isBot: true,
-      hand: [],
-    }))
-
     const room = {
       code,
       name: 'Allenamento vs 4 Bot',
@@ -315,6 +359,7 @@ io.on('connection', (socket) => {
       deck: [],
       board: [],
       actions: [],
+      prevWinnerIds: new Set(),
       players: [
         {
           id: socket.id,
@@ -324,13 +369,14 @@ io.on('connection', (socket) => {
           ready: true,
           connected: true,
           locked: false,
+          hasPrivilege: false,
           hand: [],
         },
-        ...bots,
       ],
       lastTurn: null,
       lastResult: null,
     }
+    room.players.push(...createBotsForRoom(room, 4))
 
     dealHand(room)
     rooms.set(code, room)
@@ -376,6 +422,7 @@ io.on('connection', (socket) => {
       ready: true,
       connected: true,
       locked: false,
+      hasPrivilege: false,
       hand: [],
     }
     room.players.push(player)
@@ -422,9 +469,11 @@ io.on('connection', (socket) => {
         room.actions = []
         room.lastTurn = null
         room.lastResult = null
+        room.prevWinnerIds = new Set()
         room.players.forEach((p) => {
           p.hand = []
           p.locked = false
+          p.hasPrivilege = false
         })
       } else if (room.phase === 'playing') {
         const turned = resolveTurn(room)
@@ -440,10 +489,15 @@ io.on('connection', (socket) => {
     if (!room || room.players[0]?.id !== socket.id) {
       return reply({ ok: false, error: 'Solo chi ha creato il tavolo può iniziare.' })
     }
+    const missing = Math.max(0, room.maxPlayers - room.players.length)
+    if (missing > 0) {
+      room.players.push(...createBotsForRoom(room, missing))
+    }
     if (room.players.length < 2) {
       return reply({ ok: false, error: 'Servono almeno 2 giocatori per iniziare.' })
     }
     room.hand = 1
+    room.prevWinnerIds = new Set()
     dealHand(room)
     emitRoom(io, room)
     io.emit('rooms:list', getPublicRooms())
@@ -472,6 +526,7 @@ io.on('connection', (socket) => {
       p.score = 0
     })
     room.hand = 1
+    room.prevWinnerIds = new Set()
     dealHand(room)
     emitRoom(io, room)
     scheduleBotActions(io, room)

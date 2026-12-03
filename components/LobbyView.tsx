@@ -365,18 +365,19 @@ export function LobbyView({
             </article>
             <article className="step-card">
               <span className="step-num">02</span>
-              <h4>Passa a sinistra o resta</h4>
+              <h4>Passa, pesca dal mazzo o resta</h4>
               <p>
-                A ogni turno scegli una carta da passare al giocatore alla tua sinistra, oppure dichiara
-                <strong> «Resto con le mie»</strong> bloccando la tua mano fino alla fine.
+                Passi una carta a sinistra (se sei l’unico a cambiare, scarti e peschi dal mazzo)
+                oppure dichiari <strong>«Resto»</strong>. Chi vince una mano resta libero di
+                cambiare idea anche dopo aver tenuto!
               </p>
             </article>
             <article className="step-card">
               <span className="step-num">03</span>
-              <h4>Tre carte sul banco</h4>
+              <h4>Tre sul banco e ultimo giro</h4>
               <p>
-                Dopo ogni giro si scopre una carta comune sul banco (fino a 3). Allo showdown conta la
-                combinazione più alta tra le tue 3 carte e le 3 sul banco.
+                Si scoprono 3 carte sul banco, più un <strong>4° giro finale</strong> a banco pieno
+                prima dello showdown in senso orario.
               </p>
             </article>
           </div>

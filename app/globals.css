@@ -1337,6 +1337,23 @@ button:disabled {
   flex-shrink: 0;
 }
 
+.opp-priv-tag {
+  font-size: 9px;
+  font-weight: 800;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: #e3b65933;
+  color: var(--brass-bright);
+  flex-shrink: 0;
+}
+
+.opp-seat.is-revealing-now .opp-plaque {
+  border-color: var(--brass-bright);
+  box-shadow: 0 0 0 3px #e3b65955, 0 6px 18px #04140d99;
+  transform: scale(1.04);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
 .opp-cards-stage {
   position: relative;
   display: inline-flex;
@@ -1366,6 +1383,29 @@ button:disabled {
   }
 }
 
+.opp-flying-draw {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  pointer-events: none;
+  z-index: 6;
+  animation: opp-draw-glide 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes opp-draw-glide {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 52px) scale(0.82) rotate(-10deg);
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, 0) scale(1) rotate(0deg);
+  }
+}
+
 .opp-score {
   font-size: 10px;
   color: #d6c596;
@@ -1382,8 +1422,37 @@ button:disabled {
   margin-left: -17px;
 }
 
-.opp-cards-revealed .ncard + .ncard {
-  margin-left: -9px;
+.opp-cards-revealed .ncard + .ncard,
+.opp-cards-revealed .reveal-card-slot + .reveal-card-slot {
+  margin-left: -8px;
+}
+
+.reveal-card-slot {
+  display: inline-flex;
+  perspective: 600px;
+}
+
+.reveal-card-slot.is-flipped {
+  animation: card-reveal-flip 0.44s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.reveal-card-slot.is-flipped .ncard {
+  box-shadow: 0 0 0 1.5px #e3b659aa, 0 6px 14px #04140d77;
+}
+
+@keyframes card-reveal-flip {
+  0% {
+    transform: rotateY(90deg) scale(0.9) translateY(-6px);
+    opacity: 0.65;
+  }
+  60% {
+    transform: rotateY(-10deg) scale(1.08) translateY(-4px);
+    opacity: 1;
+  }
+  100% {
+    transform: rotateY(0deg) scale(1) translateY(0);
+    opacity: 1;
+  }
 }
 
 .opp-reveal {
@@ -1402,6 +1471,26 @@ button:disabled {
   border: 1px solid #4d7b66;
   color: #ece3cc;
   white-space: nowrap;
+}
+
+.opp-combo-pill.is-pending {
+  opacity: 0.72;
+  font-style: italic;
+}
+
+.opp-combo-pill.is-popped {
+  animation: combo-pop 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes combo-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.84) translateY(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
 }
 
 .opp-combo-pill.is-winner {
@@ -1581,7 +1670,56 @@ button:disabled {
   max-width: 360px;
 }
 
-/* Showdown Card inside Center Stage */
+/* Showdown Suspense & Winner Card inside Center Stage */
+.showdown-suspense-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: min(410px, 100%);
+  padding: 9px 13px;
+  border-radius: 999px;
+  background: #0a2218eb;
+  border: 1px solid #e3b65988;
+  box-shadow: 0 8px 22px #04140d77;
+  animation: fade-slide-in 0.28s ease-out;
+}
+
+.suspense-copy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--brass-bright);
+  font-size: 12px;
+}
+
+.suspense-copy span {
+  color: #f4efe3;
+}
+
+.suspense-copy b {
+  color: var(--brass-bright);
+}
+
+.skip-reveal-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid #4c7c65;
+  background: #133b2a;
+  color: #e6efe9;
+  font-size: 11px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.skip-reveal-btn:hover {
+  border-color: var(--brass-bright);
+  color: var(--brass-bright);
+}
+
 .showdown-card {
   width: min(380px, 100%);
   padding: 12px 14px;
@@ -1593,6 +1731,18 @@ button:disabled {
   flex-direction: column;
   align-items: center;
   gap: 10px;
+  animation: winner-pop 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes winner-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.9) translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
 }
 
 .showdown-card-head {
@@ -1691,6 +1841,43 @@ button:disabled {
   color: #e2c579;
 }
 
+.you-priv-badge {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #e3b65933;
+  border: 1px solid #e3b65977;
+  color: var(--brass-bright);
+}
+
+.privilege-hint {
+  font-size: 11px;
+  color: #ebd089;
+  background: #0b251bcc;
+  border: 1px solid #d5b46747;
+  padding: 4px 12px;
+  border-radius: 999px;
+  text-align: center;
+}
+
+.live-combo-pill.is-showdown-lit {
+  border-color: var(--brass-bright);
+  box-shadow: 0 0 0 2px #e3b65933;
+  animation: combo-pop 0.32s ease-out both;
+}
+
+.player-dock.is-revealing-now .you-bar {
+  border-color: var(--brass-bright);
+  box-shadow: 0 0 0 3px #e3b65944;
+}
+
+.player-dock.is-you-winner .you-bar {
+  border-color: var(--brass-bright);
+  box-shadow: 0 0 0 2px #e3b65955;
+}
+
 .live-combo-pill {
   display: inline-flex;
   align-items: center;
@@ -1728,6 +1915,10 @@ button:disabled {
   animation: card-pass-out-left 0.72s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+.my-pass-ghost.is-discard-to-deck {
+  animation: card-discard-center 0.7s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 @keyframes card-pass-out-left {
   0% {
     opacity: 0.96;
@@ -1739,12 +1930,33 @@ button:disabled {
   }
 }
 
+@keyframes card-discard-center {
+  0% {
+    opacity: 0.96;
+    transform: translate(-50%, 0) scale(1) rotate(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -165px) scale(0.58) rotate(12deg);
+  }
+}
+
 .my-hand-slot.is-card-arriving {
   animation: card-arrive-hand 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+.my-hand-slot.is-card-arriving.is-from-deck {
+  animation: card-arrive-from-deck 0.72s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 .my-hand-slot.is-card-arriving .ncard {
   box-shadow: 0 0 0 2.5px var(--brass-bright), 0 12px 24px #04140d88;
+}
+
+.my-hand-slot.is-showdown-spotlight .ncard {
+  transform: translateY(-10px);
+  border-color: var(--brass-bright);
+  box-shadow: 0 0 0 3px var(--brass-bright), 0 14px 26px #04140d99;
 }
 
 @keyframes card-arrive-hand {
@@ -1755,6 +1967,21 @@ button:disabled {
   65% {
     opacity: 1;
     transform: translate(-4px, -4px) rotate(-2deg) scale(1.04);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(0, 0) rotate(0deg) scale(1);
+  }
+}
+
+@keyframes card-arrive-from-deck {
+  0% {
+    opacity: 0;
+    transform: translate(-30px, -160px) rotate(-12deg) scale(0.66);
+  }
+  65% {
+    opacity: 1;
+    transform: translate(0, -4px) rotate(2deg) scale(1.04);
   }
   100% {
     opacity: 1;
@@ -1992,6 +2219,15 @@ button:disabled {
   border-radius: 4px;
   background: #1b523b;
   color: #cbe6d5;
+}
+
+.tag-priv {
+  font-size: 9px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #e3b65933;
+  color: var(--brass-bright);
 }
 
 .tag-off {

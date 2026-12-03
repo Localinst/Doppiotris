@@ -9,10 +9,12 @@ import {
   Check,
   Copy,
   Crown,
+  FastForward,
   Link2,
   Lock,
   RotateCcw,
   Send,
+  Sparkles,
   Users,
   X,
 } from 'lucide-react'
@@ -28,20 +30,30 @@ function formatCardName(card: Card) {
 
 function OpponentSeat({
   player,
+  displayedScore,
   room,
   actionType,
   showdownResult,
   isWinner,
   isLeftNeighbor,
   isPassingNow,
+  isSoloDrawNow,
+  revealedCardCount,
+  isCurrentlyRevealing,
+  isComboVisible,
 }: {
   player: Player
+  displayedScore: number
   room: Room
   actionType?: 'hold' | 'pass'
   showdownResult?: ShowdownPlayerResult
   isWinner: boolean
   isLeftNeighbor: boolean
   isPassingNow: boolean
+  isSoloDrawNow: boolean
+  revealedCardCount: number
+  isCurrentlyRevealing: boolean
+  isComboVisible: boolean
 }) {
   const isShowdown = room.phase === 'showdown' || room.phase === 'complete'
   const isHost = room.players[0]?.id === player.id
@@ -50,7 +62,7 @@ function OpponentSeat({
     <div
       className={`opp-seat ${isWinner ? 'is-winner' : ''} ${!player.connected ? 'is-offline' : ''} ${
         isPassingNow ? 'is-passing-turn' : ''
-      }`}
+      } ${isCurrentlyRevealing ? 'is-revealing-now' : ''}`}
     >
       <div className="opp-plaque">
         <div className="opp-avatar">
@@ -61,13 +73,21 @@ function OpponentSeat({
           <div className="opp-name-row">
             <strong>{player.name}</strong>
             {player.isBot && <span className="opp-bot-tag">BOT</span>}
+            {player.hasPrivilege && (
+              <span
+                className="opp-priv-tag"
+                title="Vincitore della mano precedente: può tenere e scambiare liberamente"
+              >
+                ★
+              </span>
+            )}
             {isLeftNeighbor && room.phase === 'playing' && (
               <span className="opp-dir-tag" title="Alla tua sinistra">
                 SX
               </span>
             )}
           </div>
-          <span className="opp-score">{player.score} pt</span>
+          <span className="opp-score">{displayedScore} pt</span>
         </div>
       </div>
 
@@ -78,8 +98,13 @@ function OpponentSeat({
             <NeapolitanCard back size="xs" />
             <NeapolitanCard back size="xs" />
           </div>
-          {isPassingNow && (
+          {isPassingNow && !isSoloDrawNow && (
             <div className="opp-flying-pass" aria-hidden="true">
+              <NeapolitanCard back size="xs" />
+            </div>
+          )}
+          {isSoloDrawNow && (
+            <div className="opp-flying-draw" aria-hidden="true">
               <NeapolitanCard back size="xs" />
             </div>
           )}
@@ -89,13 +114,27 @@ function OpponentSeat({
       {isShowdown && showdownResult?.hand && (
         <div className="opp-reveal">
           <div className="opp-cards opp-cards-revealed">
-            {showdownResult.hand.map((c) => (
-              <NeapolitanCard key={c.id} card={c} size="xs" />
-            ))}
+            {showdownResult.hand.map((c, idx) => {
+              const faceUp = idx < revealedCardCount
+              return (
+                <div
+                  key={c.id}
+                  className={`reveal-card-slot ${faceUp ? 'is-flipped' : 'is-hidden'}`}
+                >
+                  {faceUp ? <NeapolitanCard card={c} size="xs" /> : <NeapolitanCard back size="xs" />}
+                </div>
+              )
+            })}
           </div>
-          <span className={`opp-combo-pill ${isWinner ? 'is-winner' : ''}`}>
-            {showdownResult.title} · {showdownResult.value} pt
-          </span>
+          {isComboVisible ? (
+            <span className={`opp-combo-pill is-popped ${isWinner ? 'is-winner' : ''}`}>
+              {showdownResult.title} · {showdownResult.value} pt
+            </span>
+          ) : (
+            <span className="opp-combo-pill is-pending">
+              {isCurrentlyRevealing ? 'Scopre le carte…' : 'In attesa'}
+            </span>
+          )}
         </div>
       )}
 
@@ -147,10 +186,32 @@ export function GameTableView({
     seq: number
     boardIndex: number
     passedIds: Set<string>
+    soloDrawPlayerId: string | null
     myPass: TurnEvent['myPass']
   } | null>(null)
   const [passToast, setPassToast] = useState<TurnEvent['myPass'] | null>(null)
+  const [revealStep, setRevealStep] = useState(0)
   const seenTurnSeqRef = useRef<number>(room.lastTurn?.seq || 0)
+  const seenShowdownKeyRef = useRef<string>('')
+
+  const youIndex = room.players.findIndex((p) => p.isYou)
+  const you = youIndex >= 0 ? room.players[youIndex] : undefined
+  const isHost = room.players[0]?.isYou
+
+  const opponents = useMemo(() => {
+    if (youIndex < 0) return room.players
+    return [...room.players.slice(youIndex + 1), ...room.players.slice(0, youIndex)]
+  }, [room.players, youIndex])
+
+  // Clockwise order starting from left neighbor and ending on you
+  const revealOrder = useMemo(
+    () => [...opponents, ...(you ? [you] : [])],
+    [opponents, you],
+  )
+
+  const totalRevealSteps = revealOrder.length * 4
+  const isShowdown = room.phase === 'showdown' || room.phase === 'complete'
+  const showdownKey = isShowdown && room.lastResult ? `${room.hand}-${room.lastTurn?.seq || 0}` : ''
 
   useEffect(() => {
     const turn = room.lastTurn
@@ -162,16 +223,18 @@ export function GameTableView({
     }
     if (turn.seq !== seenTurnSeqRef.current) {
       seenTurnSeqRef.current = turn.seq
+      const addedBoardCard = Boolean(turn.boardCard)
       setTurnAnim({
         seq: turn.seq,
-        boardIndex: room.board.length - 1,
+        boardIndex: addedBoardCard ? room.board.length - 1 : -1,
         passedIds: new Set(turn.passedPlayerIds),
+        soloDrawPlayerId: turn.soloDrawPlayerId,
         myPass: turn.myPass,
       })
       if (turn.myPass) setPassToast(turn.myPass)
 
       const animTimer = window.setTimeout(() => setTurnAnim(null), 1350)
-      const toastTimer = window.setTimeout(() => setPassToast(null), 3400)
+      const toastTimer = window.setTimeout(() => setPassToast(null), 3600)
       return () => {
         window.clearTimeout(animTimer)
         window.clearTimeout(toastTimer)
@@ -179,14 +242,30 @@ export function GameTableView({
     }
   }, [room.lastTurn, room.board.length])
 
-  const youIndex = room.players.findIndex((p) => p.isYou)
-  const you = youIndex >= 0 ? room.players[youIndex] : undefined
-  const isHost = room.players[0]?.isYou
+  // Spectacular clockwise card-by-card showdown reveal
+  useEffect(() => {
+    if (!showdownKey) {
+      seenShowdownKeyRef.current = ''
+      setRevealStep(0)
+      return
+    }
+    if (seenShowdownKeyRef.current !== showdownKey) {
+      seenShowdownKeyRef.current = showdownKey
+      setRevealStep(0)
+    }
+  }, [showdownKey])
 
-  const opponents = useMemo(() => {
-    if (youIndex < 0) return room.players
-    return [...room.players.slice(youIndex + 1), ...room.players.slice(0, youIndex)]
-  }, [room.players, youIndex])
+  useEffect(() => {
+    if (!showdownKey || revealStep >= totalRevealSteps) return
+    const isEndOfPlayer = revealStep % 4 === 3
+    const delay = isEndOfPlayer ? 560 : 340
+    const timer = window.setTimeout(() => {
+      setRevealStep((s) => Math.min(totalRevealSteps, s + 1))
+    }, delay)
+    return () => window.clearTimeout(timer)
+  }, [showdownKey, revealStep, totalRevealSteps])
+
+  const revealDone = !isShowdown || revealStep >= totalRevealSteps
 
   const { leftOpp, topOpps, rightOpp } = useMemo(() => {
     if (opponents.length === 0) return { leftOpp: null, topOpps: [], rightOpp: null }
@@ -208,9 +287,25 @@ export function GameTableView({
     return rankHand([...room.myHand, ...room.board])
   }, [room.myHand, room.board])
 
+  const winnerPointsMap = useMemo(() => {
+    const map = new Map<string, number>()
+    if (isShowdown && room.lastResult) {
+      room.lastResult.winners.forEach((w) => map.set(w.id, w.points))
+    }
+    return map
+  }, [isShowdown, room.lastResult])
+
+  const getDisplayedScore = (p: Player) => {
+    if (isShowdown && !revealDone) {
+      return Math.max(0, p.score - (winnerPointsMap.get(p.id) || 0))
+    }
+    return p.score
+  }
+
   const leaderboard = useMemo(
-    () => [...room.players].sort((a, b) => b.score - a.score),
-    [room.players],
+    () => [...room.players].sort((a, b) => getDisplayedScore(b) - getDisplayedScore(a)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [room.players, isShowdown, revealDone, winnerPointsMap],
   )
 
   const winnerIds = useMemo(
@@ -227,6 +322,19 @@ export function GameTableView({
   const leftNeighbor = opponents[0]
   const myShowdown = you ? resultByPlayer.get(you.id) : undefined
 
+  const activeRevealPlayer =
+    isShowdown && !revealDone ? revealOrder[Math.floor(revealStep / 4)] : undefined
+  const activeRevealResult = activeRevealPlayer
+    ? resultByPlayer.get(activeRevealPlayer.id)
+    : undefined
+  const activePlayerSubstep = revealStep % 4
+
+  const youOrderIndex = you ? revealOrder.findIndex((p) => p.id === you.id) : -1
+  const youBaseStep = youOrderIndex * 4
+  const isYouRevealingNow =
+    isShowdown && !revealDone && youOrderIndex >= 0 && revealStep >= youBaseStep && revealStep < youBaseStep + 4
+  const isYouComboVisible = !isShowdown || revealDone || (youOrderIndex >= 0 && revealStep >= youBaseStep + 3)
+
   const copyText = (text: string, mode: 'code' | 'link') => {
     void navigator.clipboard?.writeText(text)
     setCopiedMode(mode)
@@ -238,21 +346,34 @@ export function GameTableView({
 
   const renderOpponent = (opp: Player) => {
     const act = room.actions.find((a) => a.playerId === opp.id)?.type
+    const orderIdx = revealOrder.findIndex((p) => p.id === opp.id)
+    const baseStep = orderIdx * 4
+    const revealedCardCount = revealDone ? 3 : Math.max(0, Math.min(3, revealStep - baseStep))
+    const isCurrentlyRevealing =
+      isShowdown && !revealDone && revealStep >= baseStep && revealStep < baseStep + 4
+    const isComboVisible = revealDone || revealStep >= baseStep + 3
+
     return (
       <OpponentSeat
         key={opp.id}
         player={opp}
+        displayedScore={getDisplayedScore(opp)}
         room={room}
         actionType={act}
         showdownResult={resultByPlayer.get(opp.id)}
-        isWinner={winnerIds.has(opp.id)}
+        isWinner={revealDone && winnerIds.has(opp.id)}
         isLeftNeighbor={leftNeighbor?.id === opp.id}
         isPassingNow={Boolean(turnAnim?.passedIds.has(opp.id))}
+        isSoloDrawNow={turnAnim?.soloDrawPlayerId === opp.id}
+        revealedCardCount={revealedCardCount}
+        isCurrentlyRevealing={isCurrentlyRevealing}
+        isComboVisible={isComboVisible}
       />
     )
   }
 
   const hasPassThisTurn = Boolean(turnAnim && turnAnim.passedIds.size > 0)
+  const missingSeats = Math.max(0, room.maxPlayers - room.players.length)
 
   return (
     <div className="game-wrap">
@@ -322,7 +443,10 @@ export function GameTableView({
               <div className="felt-center-stage">
                 <div className="stage-phase-pill">
                   {room.phase === 'lobby' && `IN ATTESA · ${room.players.length}/${room.maxPlayers} SEDUTI`}
-                  {room.phase === 'playing' && `MANO ${room.hand || 1} · GIRO ${room.round || 1} DI 3`}
+                  {room.phase === 'playing' &&
+                    (room.round >= 4
+                      ? `MANO ${room.hand || 1} · ULTIMO GIRO (3 CARTE SUL BANCO)`
+                      : `MANO ${room.hand || 1} · GIRO ${room.round || 1} DI 4`)}
                   {room.phase === 'showdown' && `MANO ${room.hand || 1} · SHOWDOWN`}
                   {room.phase === 'complete' && 'PARTITA CONCLUSA'}
                 </div>
@@ -330,7 +454,11 @@ export function GameTableView({
                 <div className="board-deck-area">
                   {room.phase !== 'lobby' && (
                     <div
-                      className={`deck-pile ${turnAnim && turnAnim.boardIndex >= 0 ? 'is-drawing' : ''}`}
+                      className={`deck-pile ${
+                        turnAnim && (turnAnim.boardIndex >= 0 || turnAnim.soloDrawPlayerId)
+                          ? 'is-drawing'
+                          : ''
+                      }`}
                       title="Mazzo napoletano"
                     >
                       <NeapolitanCard back size="sm" />
@@ -364,21 +492,29 @@ export function GameTableView({
 
                 {passToast && room.phase === 'playing' && (
                   <div className="pass-feedback-pill" role="status">
-                    <span>
-                      Passata <b>{formatCardName(passToast.passedCard)}</b> → {passToast.toPlayerName}
-                      {' · '}Ricevuta <b>{formatCardName(passToast.receivedCard)}</b> da{' '}
-                      {passToast.fromPlayerName}
-                    </span>
+                    {passToast.fromDeck ? (
+                      <span>
+                        Unico a cambiare: scartata <b>{formatCardName(passToast.passedCard)}</b> ·
+                        pescata <b>{formatCardName(passToast.receivedCard)}</b> dal mazzo
+                      </span>
+                    ) : (
+                      <span>
+                        Passata <b>{formatCardName(passToast.passedCard)}</b> →{' '}
+                        {passToast.toPlayerName} · Ricevuta{' '}
+                        <b>{formatCardName(passToast.receivedCard)}</b> da{' '}
+                        {passToast.fromPlayerName}
+                      </span>
+                    )}
                   </div>
                 )}
 
                 {room.phase === 'lobby' && (
                   <p className="stage-caption">
-                    {room.players.length < 2
-                      ? 'Invita almeno un altro giocatore per dare le carte.'
-                      : isHost
-                        ? 'Il tavolo è pronto: distribuisci quando vuoi.'
-                        : `In attesa che ${room.players[0]?.name} distribuisca le carte…`}
+                    {isHost
+                      ? missingSeats > 0
+                        ? `Seduti ${room.players.length}/${room.maxPlayers} · puoi aspettare altri amici o avviare subito riempiendo ${missingSeats === 1 ? 'il posto mancante con 1 bot' : `i ${missingSeats} posti mancanti con i bot`}.`
+                        : 'Il tavolo è al completo: distribuisci quando vuoi.'
+                      : `In attesa che ${room.players[0]?.name} distribuisca le carte…`}
                   </p>
                 )}
 
@@ -387,14 +523,44 @@ export function GameTableView({
                     {myAction
                       ? pendingPlayers.length > 0
                         ? `Scelta registrata · attesa di ${pendingPlayers.map((p) => p.name).join(', ')}`
-                        : 'Tutti pronti · si gira la carta…'
+                        : 'Tutti pronti · si risolve il giro…'
                       : you?.locked
-                        ? 'Hai già bloccato la tua mano: conferma per girare la prossima carta.'
-                        : 'Scegli una carta da passare a sinistra o resta con le tue.'}
+                        ? 'Hai già bloccato la tua mano: conferma per proseguire.'
+                        : room.round >= 4
+                          ? 'Tutte e 3 le carte sul banco sono scoperte: ultimo scambio prima dello showdown!'
+                          : 'Scegli una carta da passare a sinistra o resta con le tue.'}
                   </p>
                 )}
 
-                {(room.phase === 'showdown' || room.phase === 'complete') && room.lastResult && (
+                {isShowdown && !revealDone && activeRevealPlayer && (
+                  <div className="showdown-suspense-bar" role="status">
+                    <div className="suspense-copy">
+                      <Sparkles size={15} />
+                      <span>
+                        {activePlayerSubstep >= 3 && activeRevealResult ? (
+                          <>
+                            <strong>{activeRevealPlayer.name}</strong> chiude con{' '}
+                            <b>{activeRevealResult.title}</b> ({activeRevealResult.value} pt)
+                          </>
+                        ) : (
+                          <>
+                            Scopre <strong>{activeRevealPlayer.name}</strong> · carta{' '}
+                            {Math.min(3, activePlayerSubstep + 1)} di 3…
+                          </>
+                        )}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      className="skip-reveal-btn"
+                      onClick={() => setRevealStep(totalRevealSteps)}
+                    >
+                      Salta <FastForward size={12} />
+                    </button>
+                  </div>
+                )}
+
+                {isShowdown && revealDone && room.lastResult && (
                   <div className={`showdown-card ${room.phase === 'complete' ? 'is-final' : ''}`}>
                     <div className="showdown-card-head">
                       <Crown size={18} />
@@ -444,13 +610,13 @@ export function GameTableView({
 
                   {isHost ? (
                     <div className="lobby-dock-actions">
-                      <button
-                        type="button"
-                        className="btn btn-gold"
-                        disabled={room.players.length < 2}
-                        onClick={onStart}
-                      >
-                        Distribuisci le carte <ArrowRight size={16} />
+                      <button type="button" className="btn btn-gold" onClick={onStart}>
+                        {missingSeats > 0
+                          ? room.players.length < 2
+                            ? `Avvia subito con ${missingSeats} bot`
+                            : `Distribuisci (+${missingSeats} bot)`
+                          : 'Distribuisci le carte'}{' '}
+                        <ArrowRight size={16} />
                       </button>
                       <button
                         type="button"
@@ -471,28 +637,65 @@ export function GameTableView({
               )}
 
               {room.phase !== 'lobby' && (
-                <div className="player-dock">
+                <div
+                  className={`player-dock ${isYouRevealingNow ? 'is-revealing-now' : ''} ${
+                    isShowdown && revealDone && you && winnerIds.has(you.id) ? 'is-you-winner' : ''
+                  }`}
+                >
                   <div className="player-dock-bar">
                     <div className="you-bar">
                       <span className="you-badge">TU</span>
                       <strong>{you?.name}</strong>
-                      <span className="you-score">{you?.score ?? 0} pt</span>
+                      <span className="you-score">{you ? getDisplayedScore(you) : 0} pt</span>
+                      {you?.hasPrivilege && (
+                        <span
+                          className="you-priv-badge"
+                          title="Hai vinto la mano precedente: puoi tenere e cambiare quante volte vuoi"
+                        >
+                          ★ LIBERO
+                        </span>
+                      )}
                     </div>
 
                     {liveHandEval && (
-                      <div className="live-combo-pill">
-                        <span>{room.phase === 'playing' ? 'Punto attuale:' : 'Tua mano:'}</span>
-                        <strong>{myShowdown ? myShowdown.title : liveHandEval.title}</strong>
-                        {(myShowdown?.value ?? liveHandEval.value) > 0 && (
-                          <b>+{myShowdown ? myShowdown.value : liveHandEval.value}</b>
+                      <div
+                        className={`live-combo-pill ${
+                          isShowdown && isYouComboVisible ? 'is-showdown-lit' : ''
+                        }`}
+                      >
+                        <span>
+                          {room.phase === 'playing'
+                            ? 'Punto attuale:'
+                            : isYouComboVisible
+                              ? 'Tua mano:'
+                              : 'Rivelazione…'}
+                        </span>
+                        {(!isShowdown || isYouComboVisible) && (
+                          <>
+                            <strong>{myShowdown ? myShowdown.title : liveHandEval.title}</strong>
+                            {(myShowdown?.value ?? liveHandEval.value) > 0 && (
+                              <b>+{myShowdown ? myShowdown.value : liveHandEval.value}</b>
+                            )}
+                          </>
                         )}
                       </div>
                     )}
                   </div>
 
+                  {you?.hasPrivilege && room.phase === 'playing' && (
+                    <div className="privilege-hint">
+                      ★ Privilegio vincitore: puoi stare fermo e poi cambiare idea nei giri successivi.
+                    </div>
+                  )}
+
                   <div className="my-hand-stage">
                     {turnAnim?.myPass && (
-                      <div className="my-pass-ghost" aria-hidden="true">
+                      <div
+                        className={`my-pass-ghost ${
+                          turnAnim.myPass.fromDeck ? 'is-discard-to-deck' : ''
+                        }`}
+                        aria-hidden="true"
+                      >
                         <NeapolitanCard card={turnAnim.myPass.passedCard} size="md" />
                       </div>
                     )}
@@ -500,10 +703,15 @@ export function GameTableView({
                     <div className="my-hand-row">
                       {room.myHand.map((card, i) => {
                         const isArriving = turnAnim?.myPass?.receivedCard.id === card.id
+                        const isFromDeck = Boolean(isArriving && turnAnim?.myPass?.fromDeck)
+                        const isShowdownSpotlight =
+                          isYouRevealingNow && i === Math.min(2, activePlayerSubstep)
                         return (
                           <div
                             key={card.id}
-                            className={`my-hand-slot ${isArriving ? 'is-card-arriving' : ''}`}
+                            className={`my-hand-slot ${
+                              isArriving ? (isFromDeck ? 'is-card-arriving is-from-deck' : 'is-card-arriving') : ''
+                            } ${isShowdownSpotlight ? 'is-showdown-spotlight' : ''}`}
                           >
                             <NeapolitanCard
                               card={card}
@@ -538,7 +746,8 @@ export function GameTableView({
                               disabled={!canPlay}
                               onClick={() => onAct('hold')}
                             >
-                              <Lock size={15} /> Resto con le mie
+                              <Lock size={15} />{' '}
+                              {you?.hasPrivilege ? 'Resto per questo giro' : 'Resto con le mie'}
                             </button>
                             <button
                               type="button"
@@ -555,8 +764,10 @@ export function GameTableView({
                         <div className="waiting-host-pill">
                           <span className="pulse-dot" />
                           {myAction.type === 'hold'
-                            ? 'Hai scelto di restare.'
-                            : 'Carta passata a sinistra.'}{' '}
+                            ? you?.hasPrivilege
+                              ? 'Resti per questo giro (puoi ancora cambiare nei prossimi).'
+                              : 'Hai scelto di restare fino a fine mano.'
+                            : 'Carta selezionata per lo scambio.'}{' '}
                           {pendingPlayers.length > 0
                             ? `Manca ${pendingPlayers.map((p) => p.name).join(', ')}…`
                             : 'Giro in corso…'}
@@ -590,26 +801,34 @@ export function GameTableView({
             </div>
 
             <div className="standings-list">
-              {leaderboard.map((p, idx) => (
-                <div key={p.id} className={`standing-row ${p.isYou ? 'is-you' : ''}`}>
-                  <span className="standing-rank">{idx + 1}</span>
-                  <div className="standing-info">
-                    <div className="standing-name">
-                      <strong>{p.name}</strong>
-                      {p.isYou && <span className="tag-you">TU</span>}
-                      {p.isBot && <span className="tag-bot">BOT</span>}
-                      {!p.connected && <span className="tag-off">OFF</span>}
+              {leaderboard.map((p, idx) => {
+                const scoreVal = getDisplayedScore(p)
+                return (
+                  <div key={p.id} className={`standing-row ${p.isYou ? 'is-you' : ''}`}>
+                    <span className="standing-rank">{idx + 1}</span>
+                    <div className="standing-info">
+                      <div className="standing-name">
+                        <strong>{p.name}</strong>
+                        {p.isYou && <span className="tag-you">TU</span>}
+                        {p.isBot && <span className="tag-bot">BOT</span>}
+                        {p.hasPrivilege && (
+                          <span className="tag-priv" title="Privilegio vincitore">
+                            ★
+                          </span>
+                        )}
+                        {!p.connected && <span className="tag-off">OFF</span>}
+                      </div>
+                      <div className="standing-bar">
+                        <span style={{ width: `${Math.min(100, (scoreVal / 25) * 100)}%` }} />
+                      </div>
                     </div>
-                    <div className="standing-bar">
-                      <span style={{ width: `${Math.min(100, (p.score / 25) * 100)}%` }} />
+                    <div className="standing-pts">
+                      <b>{scoreVal}</b>
+                      <small>/25</small>
                     </div>
                   </div>
-                  <div className="standing-pts">
-                    <b>{p.score}</b>
-                    <small>/25</small>
-                  </div>
-                </div>
-              ))}
+                )
+              })}
             </div>
           </div>
 
@@ -623,7 +842,8 @@ export function GameTableView({
                 <Bot size={16} className="muted-icon" />
               </div>
               <p className="sidebar-desc">
-                Stai giocando una partita a 5 contro Ciro, Elena, Marco e Sofia. I bot ragionano in base al punto e al banco.
+                Partita a 5 contro Ciro, Elena, Marco e Sofia. Ogni mano ha 4 giri (incluso l’ultimo a
+                banco scoperto).
               </p>
             </div>
           ) : (

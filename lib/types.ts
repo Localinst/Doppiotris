@@ -13,6 +13,7 @@ export type Player = {
   ready: boolean
   connected: boolean
   locked: boolean
+  hasPrivilege?: boolean
   isYou: boolean
   isBot?: boolean
 }
@@ -37,10 +38,12 @@ export type TurnEvent = {
   seq: number
   passedPlayerIds: string[]
   heldPlayerIds: string[]
+  soloDrawPlayerId: string | null
   boardCard: Card | null
   myPass: {
     passedCard: Card
     receivedCard: Card
+    fromDeck: boolean
     fromPlayerId: string
     fromPlayerName: string
     toPlayerId: string
