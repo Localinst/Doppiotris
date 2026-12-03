@@ -698,7 +698,7 @@ button:disabled {
 
 .field-row {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: 1fr;
   gap: 12px;
 }
 
@@ -746,13 +746,13 @@ button:disabled {
 }
 
 .seat-selector {
-  display: flex;
-  gap: 4px;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
 }
 
 .seat-opt {
-  width: 38px;
-  height: 42px;
+  height: 40px;
   border-radius: 8px;
   border: 1px solid var(--rule-strong);
   background: var(--paper);
@@ -1235,6 +1235,34 @@ button:disabled {
   justify-content: center;
 }
 
+.felt-wing-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.table-baize.is-crowded .felt-top-row {
+  gap: 8px 10px;
+}
+
+.table-baize.is-crowded .opp-seat {
+  max-width: 118px;
+}
+
+.table-baize.is-crowded .opp-name-row strong {
+  max-width: 62px;
+  font-size: 11px;
+}
+
+.table-baize.is-crowded .opp-cards .ncard-xs {
+  width: 31px;
+}
+
+.table-baize.is-crowded .opp-cards .ncard + .ncard {
+  margin-left: -14px;
+}
+
 /* Opponent Seats */
 .opp-seat {
   display: flex;
@@ -1366,20 +1394,24 @@ button:disabled {
   left: 50%;
   pointer-events: none;
   z-index: 6;
-  animation: opp-pass-glide 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: opp-pass-glide 1.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 @keyframes opp-pass-glide {
   0% {
     opacity: 0;
-    transform: translate(-50%, 0) scale(0.92) rotate(0deg);
+    transform: translate(-50%, 0) scale(0.95) rotate(0deg);
   }
-  20% {
+  18% {
     opacity: 1;
+    transform: translate(-65%, 6px) scale(1.06) rotate(-5deg);
+  }
+  75% {
+    opacity: 0.95;
   }
   100% {
     opacity: 0;
-    transform: translate(-115%, 24px) scale(0.84) rotate(-14deg);
+    transform: translate(-155%, 36px) scale(0.84) rotate(-18deg);
   }
 }
 
@@ -1389,16 +1421,19 @@ button:disabled {
   left: 50%;
   pointer-events: none;
   z-index: 6;
-  animation: opp-draw-glide 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: opp-draw-glide 1.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 @keyframes opp-draw-glide {
   0% {
     opacity: 0;
-    transform: translate(-50%, 52px) scale(0.82) rotate(-10deg);
+    transform: translate(-50%, 66px) scale(0.82) rotate(-12deg);
   }
-  30% {
+  25% {
     opacity: 1;
+  }
+  80% {
+    opacity: 0.95;
   }
   100% {
     opacity: 0;
@@ -1433,7 +1468,7 @@ button:disabled {
 }
 
 .reveal-card-slot.is-flipped {
-  animation: card-reveal-flip 0.44s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: card-reveal-flip 0.68s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .reveal-card-slot.is-flipped .ncard {
@@ -1569,7 +1604,7 @@ button:disabled {
 }
 
 .deck-pile.is-drawing .ncard-back {
-  animation: deck-draw-nudge 0.45s ease-out;
+  animation: deck-draw-nudge 0.85s ease-out;
 }
 
 @keyframes deck-draw-nudge {
@@ -1585,11 +1620,11 @@ button:disabled {
 }
 
 .board-card-wrap.is-dealing {
-  animation: board-card-deal 0.62s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: board-card-deal 1.2s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .board-card-wrap.is-dealing-delayed {
-  animation-delay: 0.28s;
+  animation-delay: 1.05s;
 }
 
 @keyframes board-card-deal {
@@ -1670,7 +1705,99 @@ button:disabled {
   max-width: 360px;
 }
 
-/* Showdown Suspense & Winner Card inside Center Stage */
+/* Showdown Spotlight Stage (Clockwise 3-card slow showcase) & Winner Card */
+.showdown-spotlight-stage {
+  width: min(410px, 100%);
+  padding: 12px 16px 14px;
+  border-radius: 14px;
+  background: #081e15f2;
+  border: 1.5px solid var(--brass-bright);
+  box-shadow: 0 14px 32px #03110b99, 0 0 0 3px #e3b65924;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  animation: fade-slide-in 0.36s ease-out both;
+}
+
+.spotlight-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.spotlight-player-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--brass-bright);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+}
+
+.spotlight-cards-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 4px 0;
+}
+
+.spotlight-card-slot {
+  perspective: 700px;
+}
+
+.spotlight-card-slot.is-flipped {
+  animation: spotlight-flip 0.68s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.spotlight-card-slot.is-flipped .ncard {
+  box-shadow: 0 0 0 2px #e3b659cc, 0 10px 22px #03120c88;
+}
+
+@keyframes spotlight-flip {
+  0% {
+    opacity: 0.55;
+    transform: rotateY(90deg) scale(0.86) translateY(-8px);
+  }
+  65% {
+    opacity: 1;
+    transform: rotateY(-8deg) scale(1.06) translateY(-4px);
+  }
+  100% {
+    opacity: 1;
+    transform: rotateY(0deg) scale(1) translateY(0);
+  }
+}
+
+.spotlight-footer {
+  min-height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.spotlight-combo-badge {
+  padding: 4px 14px;
+  border-radius: 999px;
+  background: var(--brass-bright);
+  color: #211607;
+  font-family: var(--font-serif);
+  font-size: 14px;
+  font-weight: 700;
+  box-shadow: 0 4px 12px #04140d66;
+  animation: combo-pop 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.spotlight-progress {
+  font-size: 12px;
+  color: #cde0d3;
+  font-style: italic;
+}
+
 .showdown-suspense-bar {
   display: flex;
   align-items: center;
@@ -1912,41 +2039,55 @@ button:disabled {
   left: 50%;
   pointer-events: none;
   z-index: 8;
-  animation: card-pass-out-left 0.72s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: card-pass-out-left 1.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .my-pass-ghost.is-discard-to-deck {
-  animation: card-discard-center 0.7s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: card-discard-center 1.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 @keyframes card-pass-out-left {
   0% {
-    opacity: 0.96;
+    opacity: 1;
     transform: translate(-50%, 0) scale(1) rotate(0deg);
+  }
+  30% {
+    opacity: 1;
+    transform: translate(-100%, -45px) scale(0.95) rotate(-8deg);
+  }
+  80% {
+    opacity: 0.85;
   }
   100% {
     opacity: 0;
-    transform: translate(-220%, -140px) scale(0.62) rotate(-18deg);
+    transform: translate(-240%, -150px) scale(0.62) rotate(-20deg);
   }
 }
 
 @keyframes card-discard-center {
   0% {
-    opacity: 0.96;
+    opacity: 1;
     transform: translate(-50%, 0) scale(1) rotate(0deg);
+  }
+  30% {
+    opacity: 1;
+    transform: translate(-50%, -60px) scale(0.92) rotate(5deg);
+  }
+  80% {
+    opacity: 0.85;
   }
   100% {
     opacity: 0;
-    transform: translate(-50%, -165px) scale(0.58) rotate(12deg);
+    transform: translate(-50%, -175px) scale(0.58) rotate(12deg);
   }
 }
 
 .my-hand-slot.is-card-arriving {
-  animation: card-arrive-hand 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: card-arrive-hand 1.7s cubic-bezier(0.22, 1, 0.36, 1) 0.35s both;
 }
 
 .my-hand-slot.is-card-arriving.is-from-deck {
-  animation: card-arrive-from-deck 0.72s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: card-arrive-from-deck 1.7s cubic-bezier(0.22, 1, 0.36, 1) 0.35s both;
 }
 
 .my-hand-slot.is-card-arriving .ncard {
@@ -2534,7 +2675,11 @@ button:disabled {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .felt-mobile-opps[data-count='5'] {
+  .felt-mobile-opps[data-count='5'],
+  .felt-mobile-opps[data-count='6'],
+  .felt-mobile-opps[data-count='7'],
+  .felt-mobile-opps[data-count='8'],
+  .felt-mobile-opps[data-count='9'] {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
@@ -2624,6 +2769,10 @@ button:disabled {
   .board-empty-slot,
   .board-card-wrap .ncard-md {
     width: 56px;
+  }
+
+  .spotlight-cards-row .ncard-md {
+    width: 62px;
   }
 
   .my-hand-row .ncard-lg {

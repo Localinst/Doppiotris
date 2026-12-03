@@ -2,7 +2,7 @@ import { createServer } from 'node:http'
 import next from 'next'
 import { Server } from 'socket.io'
 import { randomInt } from 'node:crypto'
-import { RANKS, SUITS, chooseBotAction, rankHand } from './lib/doppio-tris.mjs'
+import { RANKS, SUITS, chooseBotAction, compareShowdownResults, rankHand } from './lib/doppio-tris.mjs'
 
 const dev = process.env.NODE_ENV !== 'production'
 const hostname = '0.0.0.0'
@@ -12,7 +12,7 @@ const handle = app.getRequestHandler()
 const rooms = new Map()
 const botTimers = new Map()
 
-const BOT_NAMES = ['Ciro', 'Elena', 'Marco', 'Sofia', 'Luca']
+const BOT_NAMES = ['Ciro', 'Elena', 'Marco', 'Sofia', 'Luca', 'Giulia', 'Antonio', 'Chiara', 'Matteo', 'Rosa']
 
 function createBotsForRoom(room, count) {
   const usedNames = new Set(room.players.map((p) => p.name.toLowerCase()))
@@ -150,18 +150,31 @@ function scheduleBotActions(io, room) {
   botTimers.set(room.code, timers)
 }
 
+function drawFromDeck(room) {
+  if (room.deck.length === 0 && room.discardPile?.length > 0) {
+    room.deck = [...room.discardPile]
+    room.discardPile = []
+    for (let i = room.deck.length - 1; i > 0; i--) {
+      const j = randomInt(i + 1)
+      ;[room.deck[i], room.deck[j]] = [room.deck[j], room.deck[i]]
+    }
+  }
+  return room.deck.pop()
+}
+
 function dealHand(room) {
   room.status = 'playing'
   room.phase = 'playing'
   room.round = 1
   room.deck = freshDeck()
+  room.discardPile = []
   room.board = []
   room.actions = []
   room.lastTurn = null
   room.lastResult = null
   const winnersSet = room.prevWinnerIds || new Set()
   room.players.forEach((p) => {
-    p.hand = [room.deck.pop(), room.deck.pop(), room.deck.pop()]
+    p.hand = [drawFromDeck(room), drawFromDeck(room), drawFromDeck(room)]
     p.locked = false
     p.hasPrivilege = winnersSet.has(p.id)
   })
@@ -186,7 +199,8 @@ function resolveTurn(room) {
     const discarded = player.hand[action.cardIndex]
     const idx = player.hand.findIndex((c) => c.id === discarded.id)
     if (idx !== -1) player.hand.splice(idx, 1)
-    const drawn = room.deck.pop()
+    room.discardPile.push(discarded)
+    const drawn = drawFromDeck(room)
     if (drawn) player.hand.push(drawn)
     soloDrawPlayerId = player.id
     passByPlayer.set(player.id, {
@@ -235,7 +249,7 @@ function resolveTurn(room) {
   let boardCard = null
   const isFinalTurnAfterThirdBoardCard = room.board.length >= 3
   if (!isFinalTurnAfterThirdBoardCard) {
-    boardCard = room.deck.pop()
+    boardCard = drawFromDeck(room)
     room.board.push(boardCard)
     room.round += 1
   }
@@ -261,14 +275,19 @@ function resolveTurn(room) {
 }
 
 function settle(room) {
-  const results = room.players.map((p) => ({
+  const evaluated = room.players.map((p) => ({
     id: p.id,
     name: p.name,
     hand: p.hand,
     ...rankHand([...p.hand, ...room.board]),
   }))
-  const best = Math.max(...results.map((r) => r.value))
-  const winners = results.filter((r) => r.value === best)
+
+  // Strict single winner: break any same-value combination using suit power (denara > spade > coppe > bastoni)
+  const ranked = [...evaluated].sort(compareShowdownResults)
+  const winner = ranked[0]
+  const best = winner.value
+  const winners = winner ? [winner] : []
+
   winners.forEach((w) => {
     const p = room.players.find((x) => x.id === w.id)
     if (p) p.score += best
@@ -279,7 +298,7 @@ function settle(room) {
       const p = room.players.find((x) => x.id === w.id)
       return { id: w.id, name: w.name, score: p?.score || 0, points: best, title: w.title }
     }),
-    results,
+    results: evaluated.map(({ id, name, hand, title, value }) => ({ id, name, hand, title, value })),
   }
   if (room.players.some((p) => p.score >= 25)) room.phase = 'complete'
   return room.lastResult
@@ -303,7 +322,7 @@ io.on('connection', (socket) => {
     const room = {
       code,
       name: (name || 'Tavolo napoletano').trim().slice(0, 32) || 'Tavolo napoletano',
-      maxPlayers: Math.min(6, Math.max(2, Number(maxPlayers) || 4)),
+      maxPlayers: Math.min(10, Math.max(4, Number(maxPlayers) || 4)),
       isPrivate: Boolean(isPrivate),
       isPractice: false,
       status: 'waiting',
@@ -312,6 +331,7 @@ io.on('connection', (socket) => {
       round: 0,
       turnSeq: 0,
       deck: [],
+      discardPile: [],
       board: [],
       actions: [],
       prevWinnerIds: new Set(),
@@ -460,7 +480,7 @@ io.on('connection', (socket) => {
       clearBotTimers(room.code)
       rooms.delete(code)
     } else {
-      if (room.phase === 'playing' && room.players.length < 2) {
+      if (room.phase === 'playing' && room.players.length < 4) {
         clearBotTimers(room.code)
         room.phase = 'lobby'
         room.status = 'waiting'
@@ -493,8 +513,8 @@ io.on('connection', (socket) => {
     if (missing > 0) {
       room.players.push(...createBotsForRoom(room, missing))
     }
-    if (room.players.length < 2) {
-      return reply({ ok: false, error: 'Servono almeno 2 giocatori per iniziare.' })
+    if (room.players.length < 4) {
+      return reply({ ok: false, error: 'Servono almeno 4 giocatori per iniziare.' })
     }
     room.hand = 1
     room.prevWinnerIds = new Set()

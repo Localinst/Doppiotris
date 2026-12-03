@@ -68,11 +68,11 @@ export function LobbyView({
           </p>
           <div className="hero-facts">
             <div>
-              <strong>2–6</strong>
+              <strong>4–10</strong>
               <span>Giocatori al tavolo</span>
             </div>
             <div>
-              <strong>3 giri</strong>
+              <strong>4 giri</strong>
               <span>Per ogni mano</span>
             </div>
             <div>
@@ -179,9 +179,9 @@ export function LobbyView({
                   </div>
 
                   <div className="field-group seats-group">
-                    <span className="field-label">Posti</span>
+                    <span className="field-label">Posti al tavolo (min 4, max 10)</span>
                     <div className="seat-selector" role="group" aria-label="Numero di giocatori">
-                      {[2, 3, 4, 5, 6].map((n) => (
+                      {[4, 5, 6, 7, 8, 9, 10].map((n) => (
                         <button
                           key={n}
                           type="button"
@@ -390,7 +390,11 @@ export function LobbyView({
             <span className="kicker">LA SCALA DEI PUNTI</span>
             <h3>Le combinazioni</h3>
           </div>
-          <p>Si assegna solo il punteggio della combinazione migliore. Il primo a 25 punti vince.</p>
+          <p>
+            Si assegna solo il punteggio della combinazione migliore. Nessun pareggio: a parità vince
+            il seme più forte (<strong>Denari &gt; Spade &gt; Coppe &gt; Bastoni</strong>). Il primo
+            a 25 punti vince.
+          </p>
         </div>
 
         <div className="combinations-grid">

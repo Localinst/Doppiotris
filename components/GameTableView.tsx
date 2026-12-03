@@ -233,8 +233,8 @@ export function GameTableView({
       })
       if (turn.myPass) setPassToast(turn.myPass)
 
-      const animTimer = window.setTimeout(() => setTurnAnim(null), 1350)
-      const toastTimer = window.setTimeout(() => setPassToast(null), 3600)
+      const animTimer = window.setTimeout(() => setTurnAnim(null), 2700)
+      const toastTimer = window.setTimeout(() => setPassToast(null), 4800)
       return () => {
         window.clearTimeout(animTimer)
         window.clearTimeout(toastTimer)
@@ -258,23 +258,33 @@ export function GameTableView({
   useEffect(() => {
     if (!showdownKey || revealStep >= totalRevealSteps) return
     const isEndOfPlayer = revealStep % 4 === 3
-    const delay = isEndOfPlayer ? 560 : 340
+    const crowded = opponents.length >= 6
+    const delay = isEndOfPlayer ? (crowded ? 1150 : 1450) : crowded ? 560 : 720
     const timer = window.setTimeout(() => {
       setRevealStep((s) => Math.min(totalRevealSteps, s + 1))
     }, delay)
     return () => window.clearTimeout(timer)
-  }, [showdownKey, revealStep, totalRevealSteps])
+  }, [showdownKey, revealStep, totalRevealSteps, opponents.length])
 
   const revealDone = !isShowdown || revealStep >= totalRevealSteps
 
-  const { leftOpp, topOpps, rightOpp } = useMemo(() => {
-    if (opponents.length === 0) return { leftOpp: null, topOpps: [], rightOpp: null }
-    if (opponents.length === 1) return { leftOpp: null, topOpps: [opponents[0]], rightOpp: null }
-    if (opponents.length === 2) return { leftOpp: opponents[0], topOpps: [], rightOpp: opponents[1] }
+  const { leftOpps, topOpps, rightOpps } = useMemo(() => {
+    if (opponents.length === 0) return { leftOpps: [], topOpps: [], rightOpps: [] }
+    if (opponents.length === 1) return { leftOpps: [], topOpps: [opponents[0]], rightOpps: [] }
+    if (opponents.length === 2) return { leftOpps: [opponents[0]], topOpps: [], rightOpps: [opponents[1]] }
+    if (opponents.length <= 5) {
+      return {
+        leftOpps: [opponents[0]],
+        topOpps: opponents.slice(1, opponents.length - 1),
+        rightOpps: [opponents[opponents.length - 1]],
+      }
+    }
+    // For 7-10 players (6-9 opponents): place 2 on left wing (bottom-to-top clockwise),
+    // 2-5 across top arc, and 2 on right wing (top-to-bottom clockwise).
     return {
-      leftOpp: opponents[0],
-      topOpps: opponents.slice(1, opponents.length - 1),
-      rightOpp: opponents[opponents.length - 1],
+      leftOpps: [opponents[1], opponents[0]],
+      topOpps: opponents.slice(2, opponents.length - 2),
+      rightOpps: [opponents[opponents.length - 2], opponents[opponents.length - 1]],
     }
   }, [opponents])
 
@@ -348,7 +358,11 @@ export function GameTableView({
     const act = room.actions.find((a) => a.playerId === opp.id)?.type
     const orderIdx = revealOrder.findIndex((p) => p.id === opp.id)
     const baseStep = orderIdx * 4
-    const revealedCardCount = revealDone ? 3 : Math.max(0, Math.min(3, revealStep - baseStep))
+    const revealedCardCount = revealDone
+      ? 3
+      : revealStep < baseStep
+        ? 0
+        : Math.min(3, revealStep - baseStep + 1)
     const isCurrentlyRevealing =
       isShowdown && !revealDone && revealStep >= baseStep && revealStep < baseStep + 4
     const isComboVisible = revealDone || revealStep >= baseStep + 3
@@ -409,7 +423,7 @@ export function GameTableView({
 
       <div className="game-columns">
         <section className="table-walnut-rim">
-          <div className="table-baize">
+          <div className={`table-baize ${opponents.length >= 6 ? 'is-crowded' : ''}`}>
             <div className="table-inlay-ring" aria-hidden="true" />
 
             {/* ALL OPPONENTS GRID FOR MOBILE/COMPACT VIEWPORTS */}
@@ -434,10 +448,10 @@ export function GameTableView({
               )}
             </div>
 
-            {/* MIDDLE ROW: LEFT SEAT + CENTER BOARD + RIGHT SEAT */}
+            {/* MIDDLE ROW: LEFT SEAT(S) + CENTER BOARD + RIGHT SEAT(S) */}
             <div className="felt-mid-row">
               <div className="felt-wing felt-wing-left">
-                {leftOpp && renderOpponent(leftOpp)}
+                <div className="felt-wing-stack">{leftOpps.map(renderOpponent)}</div>
               </div>
 
               <div className="felt-center-stage">
@@ -532,31 +546,56 @@ export function GameTableView({
                   </p>
                 )}
 
-                {isShowdown && !revealDone && activeRevealPlayer && (
-                  <div className="showdown-suspense-bar" role="status">
-                    <div className="suspense-copy">
-                      <Sparkles size={15} />
-                      <span>
-                        {activePlayerSubstep >= 3 && activeRevealResult ? (
-                          <>
-                            <strong>{activeRevealPlayer.name}</strong> chiude con{' '}
-                            <b>{activeRevealResult.title}</b> ({activeRevealResult.value} pt)
-                          </>
-                        ) : (
-                          <>
-                            Scopre <strong>{activeRevealPlayer.name}</strong> · carta{' '}
-                            {Math.min(3, activePlayerSubstep + 1)} di 3…
-                          </>
-                        )}
-                      </span>
+                {isShowdown && !revealDone && activeRevealPlayer && activeRevealResult && (
+                  <div className="showdown-spotlight-stage" role="status" key={activeRevealPlayer.id}>
+                    <div className="spotlight-head">
+                      <div className="spotlight-player-tag">
+                        <Sparkles size={14} />
+                        <span>
+                          {activeRevealPlayer.isYou
+                            ? `LE TUE CARTE · ${activeRevealPlayer.name}`
+                            : `IN EVIDENZA · ${activeRevealPlayer.name}`}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        className="skip-reveal-btn"
+                        onClick={() => setRevealStep(totalRevealSteps)}
+                      >
+                        Salta <FastForward size={12} />
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      className="skip-reveal-btn"
-                      onClick={() => setRevealStep(totalRevealSteps)}
-                    >
-                      Salta <FastForward size={12} />
-                    </button>
+
+                    <div className="spotlight-cards-row">
+                      {activeRevealResult.hand.map((card, idx) => {
+                        const shownCount = Math.min(3, activePlayerSubstep + 1)
+                        const isFaceUp = idx < shownCount
+                        return (
+                          <div
+                            key={card.id}
+                            className={`spotlight-card-slot ${isFaceUp ? 'is-flipped' : 'is-covered'}`}
+                          >
+                            {isFaceUp ? (
+                              <NeapolitanCard card={card} size="md" />
+                            ) : (
+                              <NeapolitanCard back size="md" />
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
+
+                    <div className="spotlight-footer">
+                      {activePlayerSubstep >= 3 ? (
+                        <span className="spotlight-combo-badge">
+                          {activeRevealResult.title} · +{activeRevealResult.value} pt
+                        </span>
+                      ) : (
+                        <span className="spotlight-progress">
+                          Scopre carta {Math.min(3, activePlayerSubstep + 1)} di 3…
+                        </span>
+                      )}
+                    </div>
                   </div>
                 )}
 
@@ -566,12 +605,12 @@ export function GameTableView({
                       <Crown size={18} />
                       <div>
                         <strong>
-                          {room.lastResult.winners.map((w) => w.name).join(' e ')}{' '}
-                          {room.lastResult.winners.length === 1 ? 'vince' : 'pareggiano'}
+                          {room.lastResult.winners[0]?.name} vince
                           {room.phase === 'complete' ? ' la partita!' : ' la mano!'}
                         </strong>
                         <span>
-                          {room.lastResult.winners[0]?.title} · +{room.lastResult.winners[0]?.points} punti
+                          {room.lastResult.winners[0]?.title} · +{room.lastResult.winners[0]?.points}{' '}
+                          {room.lastResult.winners[0]?.points === 1 ? 'punto' : 'punti'}
                         </span>
                       </div>
                     </div>
@@ -594,7 +633,7 @@ export function GameTableView({
               </div>
 
               <div className="felt-wing felt-wing-right">
-                {rightOpp && renderOpponent(rightOpp)}
+                <div className="felt-wing-stack">{rightOpps.map(renderOpponent)}</div>
               </div>
             </div>
 
@@ -937,7 +976,8 @@ export function GameTableView({
             <h2 id="rules-modal-title">Tutte le combinazioni</h2>
             <p className="rules-modal-sub">
               Si combinano le tue 3 carte con le 3 carte scoperte sul banco. Vale solo il punteggio
-              della combinazione più alta.
+              della combinazione più alta. <strong>Nessun pareggio:</strong> a parità di punteggio
+              vince l’ordine dei semi <strong>Denari &gt; Spade &gt; Coppe &gt; Bastoni</strong>.
             </p>
             <div className="rules-modal-list">
               {RULES.map((rule) => (
